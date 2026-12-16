@@ -1,0 +1,321 @@
+// Note-reactive neon ring visualizer. Self-contained: no imports from the app.
+//
+//   const viz = createVisualizer({ canvas, stream, width, height, ringRadius });
+//   viz.setColors([[r,g,b], [r,g,b], [r,g,b]], { light: false });
+//   viz.start();  viz.stop();  viz.resize(w, h, ringRadius);  viz.destroy();
+//
+// `stream` is any MediaStream (or null to idle without audio). The caller owns
+// the stream; destroy() only frees the visualizer's own audio engine.
+
+import { createAudioAnalysis } from './audio.js';
+
+// ---- Notes around the ring ----
+// Ordered by the circle of fifths, so notes that sound good together sit next
+// to each other and chords make smooth shapes instead of spikes.
+const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5]; // pitch class at each ring position
+const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const NOTE_ANGLES = FIFTHS.map((_, k) => -Math.PI / 2 + k * Math.PI / 6); // C at the top
+const LOBE_WIDTH = 0.24;   // radians; how wide each note's bulge is
+const LOBE_HEIGHT = 0.33;  // bulge height as a fraction of the ring radius
+
+// Particles live in polar coordinates around the ring centre: they burst
+// outward, a spring pulls them back to an orbit just outside the ring, and
+// they circle it while fading. Their orbit follows the ring as it swells.
+const MAX_PARTICLES = 220;
+
+const DEFAULT_PALETTE = [[255, 43, 214], [0, 240, 255], [45, 255, 130]];
+
+const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`;
+
+export function createVisualizer({ canvas, stream = null, width, height, ringRadius }) {
+  const ctx = canvas.getContext('2d');
+  const audio = createAudioAnalysis(stream);
+
+  let W = 0, H = 0, dpr = 1, baseR = 122;
+  let palette = DEFAULT_PALETTE;
+  let light = false;
+
+  // Note colours come from the three palette colours, blended around the
+  // ring (C1 → C2 → C3 → back to C1).
+  const noteColors = Array.from({ length: 12 }, () => [0, 0, 0]);
+  const noteLevel = new Float32Array(12); // smoothed level per ring position
+
+  let animId = null;
+  let peak = 0;       // smoothed beat strength driving the ring size
+  let glitch = 0;     // decays after hard hits; drives RGB split + slice glitch
+  let t = 0;          // time, for idle motion
+  let twist = 0;      // sideways (tangential) displacement of ring points…
+  let twistVel = 0;   // …on a spring that hi-hat/snare hits pluck
+  let particles = [];
+  let shocks = [];
+
+  function resize(w, h, r = baseR) {
+    dpr = window.devicePixelRatio || 1;
+    W = w;
+    H = h;
+    baseR = r;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+  }
+
+  function setColors(newPalette, opts = {}) {
+    palette = newPalette?.length >= 3 ? newPalette : DEFAULT_PALETTE;
+    light = !!opts.light;
+    for (let k = 0; k < 12; k++) {
+      const pos = (k / 12) * 3;            // 0–3 around the three colours
+      const from = palette[Math.floor(pos) % 3];
+      const to = palette[(Math.floor(pos) + 1) % 3];
+      const f = pos - Math.floor(pos);
+      for (let c = 0; c < 3; c++) noteColors[k][c] = Math.round(from[c] + (to[c] - from[c]) * f);
+    }
+  }
+
+  // pick a ring position weighted by how loud each note is (-1 if none)
+  function pickNote() {
+    let total = 0;
+    for (let k = 0; k < 12; k++) total += noteLevel[k];
+    if (total < 0.2) return -1;
+    let r = Math.random() * total;
+    for (let k = 0; k < 12; k++) { r -= noteLevel[k]; if (r <= 0) return k; }
+    return 11;
+  }
+
+  function spawnParticles(strength, swirl) {
+    const count = Math.round(6 + strength * 22);
+    for (let i = 0; i < count; i++) {
+      // launch from the sounding notes in their colours; palette colours if none
+      const k = pickNote();
+      const angle = k >= 0
+        ? NOTE_ANGLES[k] + (Math.random() - 0.5) * LOBE_WIDTH * 2
+        : Math.random() * Math.PI * 2;
+      particles.push({
+        angle,
+        offset: 0,                                        // distance outside the ring
+        vr: 3 + Math.random() * 6 * (0.5 + strength),      // outward burst speed
+        orbit: 6 + Math.random() * 28,                     // resting distance outside the ring
+        omega: (0.012 + Math.random() * 0.02) * swirl,     // radians per frame around the ring
+        life: 1,
+        decay: 0.006 + Math.random() * 0.01,               // ~1.5–3s, long enough to circle
+        size: 1 + Math.random() * 2.2,
+        color: k >= 0 ? [...noteColors[k]] : palette[i % 3],
+      });
+    }
+    if (particles.length > MAX_PARTICLES) particles.splice(0, particles.length - MAX_PARTICLES);
+  }
+
+  function drawGrid() {
+    // receding vaporwave floor grid below the horizon
+    const horizon = H * 0.7;
+    ctx.strokeStyle = rgba(palette[0], light ? 0.18 : 0.22);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    // horizontal lines, scrolling toward the viewer
+    const scroll = (t * 0.6) % 1;
+    for (let i = 0; i < 8; i++) {
+      const p = (i + scroll) / 8;
+      const y = horizon + (H - horizon) * p * p;
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+    }
+    // vertical lines converging at the vanishing point
+    const vx = W / 2;
+    for (let i = -10; i <= 10; i++) {
+      ctx.moveTo(vx + i * 12, horizon);
+      ctx.lineTo(vx + i * W * 0.12, H);
+    }
+    ctx.stroke();
+  }
+
+  function ringPath(cx, cy, angles, radii, dx) {
+    const n = radii.length;
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const a = angles[i % n];
+      const r = radii[i % n];
+      const x = cx + dx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function frame() {
+    const [C1, C2, C3] = palette;
+    t += 1 / 60;
+
+    const { strength, mid, highHit, chroma } = audio.read();
+
+    // ---- beat response ----
+    const target = strength ** 1.3;
+    peak += (target - peak) * (target > peak ? 1.0 : 0.12);
+    glitch = Math.max(glitch * 0.86, strength);
+
+    // ---- sideways motion ----
+    if (highHit > 0.3) twistVel += highHit * 0.5 * (Math.random() < 0.5 ? -1 : 1);
+    twistVel += -twist * 0.25;  // spring pulls back to rest
+    twistVel *= 0.82;           // damping so it settles after a few wiggles
+    twist += twistVel;
+
+    // ---- notes ----
+    for (let k = 0; k < 12; k++) {
+      const target = chroma[FIFTHS[k]];
+      // quick to rise, slower to fade, so chords linger like they do by ear
+      noteLevel[k] += (target - noteLevel[k]) * (target > noteLevel[k] ? 0.35 : 0.08);
+    }
+
+    const cx = W / 2;
+    const cy = H / 2;
+    const R = baseR * (1 + 0.22 * peak) + Math.sin(t * 2) * 2;
+
+    if (strength > 0.25) spawnParticles(strength, 1 + mid * 1.5); // busier music orbits faster
+    if (strength > 0.6) shocks.push({ r: R, a: 0.9 });
+
+    // ---- render ----
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawGrid();
+
+    ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+
+    // inner core glow
+    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.6);
+    core.addColorStop(0, rgba(C3, 0.25 + peak * 0.35));
+    core.addColorStop(0.5, rgba(C1, 0.08 + peak * 0.15));
+    core.addColorStop(1, rgba(C1, 0));
+    ctx.fillStyle = core;
+    ctx.fillRect(0, 0, W, H);
+
+    // shockwaves
+    shocks = shocks.filter(s => s.a > 0.02);
+    for (const s of shocks) {
+      s.r += 3.5;
+      s.a *= 0.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy, s.r, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(C2, s.a * 0.6);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // ring shape: each sounding note pushes out a lobe at its position
+    const SEG = 144;
+    const lobeH = baseR * LOBE_HEIGHT;
+    const radii = new Array(SEG);
+    const angles = new Array(SEG);
+    for (let i = 0; i < SEG; i++) {
+      const a = -Math.PI / 2 + (i / SEG) * Math.PI * 2;
+      let bulge = 0;
+      for (let k = 0; k < 12; k++) {
+        let d = Math.abs(a - NOTE_ANGLES[k]) % (Math.PI * 2);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        bulge += noteLevel[k] * Math.exp(-((d / LOBE_WIDTH) ** 2));
+      }
+      radii[i] = R + bulge * lobeH + Math.sin(a * 6 + t * 3) * (0.8 + peak * 3);
+      // tangential wiggle: points slide along the ring, by varying amounts
+      angles[i] = a + twist * 0.12 * Math.sin(a * 4 + t * 2);
+    }
+
+    // note colours around the ring; silent notes stay dim
+    const noteGradient = (alphaBase, alphaGain) => {
+      const g = ctx.createConicGradient(-Math.PI / 2, cx, cy);
+      for (let k = 0; k <= 12; k++) {
+        const n = k % 12;
+        g.addColorStop(k / 12, rgba(noteColors[n], alphaBase + alphaGain * noteLevel[n]));
+      }
+      return g;
+    };
+
+    // chromatic split in palette colours on hard hits
+    if (glitch > 0.05) {
+      const split = 1 + glitch * 8;
+      for (const [col, dx] of [[C1, -split], [C2, split]]) {
+        ringPath(cx, cy, angles, radii, dx);
+        ctx.strokeStyle = rgba(col, glitch * 0.6);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ringPath(cx, cy, angles, radii, 0);
+    ctx.strokeStyle = noteGradient(0.06, light ? 0.35 : 0.3);
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.strokeStyle = noteGradient(light ? 0.45 : 0.35, 0.65);
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // particles
+    particles = particles.filter(p => p.life > 0);
+    for (const p of particles) {
+      p.vr += (p.orbit - p.offset) * 0.04; // spring back toward the orbit
+      p.vr *= 0.88;                         // damping, so it settles into orbit
+      p.offset += p.vr;
+      p.angle += p.omega;
+      p.omega *= 0.997;                     // orbit slowly loses speed
+      p.life -= p.decay;
+      const x = cx + Math.cos(p.angle) * (R + p.offset);
+      const y = cy + Math.sin(p.angle) * (R + p.offset);
+      const a = Math.max(0, p.life) ** 0.7; // stays bright longer, then fades
+      ctx.fillStyle = rgba(p.color, a * 0.18);
+      ctx.beginPath();
+      ctx.arc(x, y, p.size * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(p.color, a);
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+
+    // note names just outside each lobe, brighter when sounding
+    ctx.font = '600 10px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let k = 0; k < 12; k++) {
+      const lr = R + noteLevel[k] * lobeH + 16;
+      const x = cx + Math.cos(NOTE_ANGLES[k]) * lr;
+      const y = cy + Math.sin(NOTE_ANGLES[k]) * lr;
+      ctx.fillStyle = light
+        ? `rgba(0,0,0,${0.15 + noteLevel[k] * 0.7})`
+        : rgba(noteColors[k], 0.18 + noteLevel[k] * 0.82);
+      ctx.fillText(NOTE_NAMES[FIFTHS[k]], x, y);
+    }
+
+    // glitch: shift a horizontal slice sideways on hard hits
+    if (glitch > 0.65 && Math.random() < 0.6) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const sliceH = Math.round((6 + Math.random() * 20) * dpr);
+      const sliceY = Math.round(Math.random() * (H * dpr - sliceH));
+      const shift = Math.round((Math.random() - 0.5) * 24 * glitch * dpr);
+      ctx.drawImage(canvas, 0, sliceY, W * dpr, sliceH, shift, sliceY, W * dpr, sliceH);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // CRT scanlines
+    ctx.fillStyle = light ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.18)';
+    for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
+
+    animId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (animId) return; // already running
+    audio.resume();
+    animId = requestAnimationFrame(frame);
+  }
+
+  function stop() {
+    if (animId) { cancelAnimationFrame(animId); animId = null; }
+    audio.suspend();
+  }
+
+  function destroy() {
+    stop();
+    audio.close();
+  }
+
+  resize(width, height, ringRadius);
+  setColors(DEFAULT_PALETTE);
+
+  return { start, stop, resize, setColors, destroy };
+}

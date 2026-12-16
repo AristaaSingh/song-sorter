@@ -1,8 +1,6 @@
-let peakColor = { r: 45, g: 255, b: 130 };
 let lightTheme = false;
 let palette = [[255, 43, 214], [0, 240, 255], [45, 255, 130]];
 
-export function getPeakColor() { return peakColor; }
 export function isLightTheme() { return lightTheme; }
 export function getPalette() { return palette; }
 
@@ -116,7 +114,6 @@ export function applyBackground(color) {
     const mid   = [lerp(r, lf, 0.45), lerp(g, lf, 0.45), lerp(b, lf, 0.45)];
     const lo    = [lerp(r, lf, 0.65), lerp(g, lf, 0.65), lerp(b, lf, 0.65)];
     const peak  = [clamp(Math.round(r * 1.2)), clamp(Math.round(g * 1.2)), clamp(Math.round(b * 1.2))];
-    peakColor = { r: peak[0], g: peak[1], b: peak[2] };
     bgGrad = `radial-gradient(ellipse 160% 65% at 50% 0%,
       rgb(${peak}) 0%,
       rgb(${r},${g},${b}) 18%,
@@ -138,7 +135,6 @@ export function applyBackground(color) {
     const mr  = lerp(r, fr, 0.55), mg  = lerp(g, fg, 0.55), mb  = lerp(b, fb, 0.55);
     const lr2 = lerp(r, fr, 0.78), lg2 = lerp(g, fg, 0.78), lb2 = lerp(b, fb, 0.78);
     const br2 = clamp(Math.round(r * 1.55)), bg2 = clamp(Math.round(g * 1.55)), bb2 = clamp(Math.round(b * 1.55));
-    peakColor = { r: br2, g: bg2, b: bb2 };
     bgGrad = `radial-gradient(ellipse 160% 65% at 50% 0%,
       rgb(${br2},${bg2},${bb2}) 0%,
       rgb(${r},${g},${b}) 18%,

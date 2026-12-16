@@ -1,5 +1,31 @@
-import { extractDominantColor, applyBackground, updatePalette } from './background.js';
-import { initWaveform, stopWaveform } from './waveform.js';
+import { extractDominantColor, applyBackground, updatePalette, getPalette, isLightTheme } from './background.js';
+import { createVisualizer } from './visualizer/index.js';
+import { captureSystemAudio } from './audioCapture.js';
+
+// ---- Visualizer ----
+// Created once and reused across sorting sessions, so the system-audio
+// capture and audio engine are only set up a single time.
+let visualizer = null;
+
+function pushVisualizerColors() {
+  visualizer?.setColors(getPalette(), { light: isLightTheme() });
+}
+
+async function startVisualizer() {
+  if (!visualizer) {
+    const stage = document.getElementById('stage');
+    const art = document.getElementById('album-art-wrap');
+    visualizer = createVisualizer({
+      canvas: document.getElementById('waveform'),
+      stream: await captureSystemAudio(),
+      width: stage.clientWidth,
+      height: stage.clientHeight,
+      ringRadius: (art.clientWidth / 2) * 1.22, // just outside the album art
+    });
+    pushVisualizerColors();
+  }
+  visualizer.start();
+}
 
 let tracks = [];
 let currentIndex = 0;
@@ -274,7 +300,7 @@ async function loadSorter(total) {
   renderPlaylists();
   showSong(currentIndex);
   show('sorter-wrap');
-  initWaveform();
+  startVisualizer();
   playCurrentSong();
 }
 
@@ -310,6 +336,7 @@ function showSong(index) {
   imgEl.onload = () => {
     applyBackground(extractDominantColor(imgEl));
     updatePalette(imgEl);
+    pushVisualizerColors();
   };
   imgEl.src = img ? img.url : '';
 }
@@ -404,7 +431,7 @@ async function nextSong() {
   await saveProgress();
 
   if (currentIndex >= totalTracks) {
-    stopWaveform();
+    visualizer?.stop();
     stopTrackProgress();
     hide('sorter-wrap');
     document.getElementById('done-msg').textContent = 'All done! 🎉';
