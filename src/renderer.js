@@ -2,6 +2,7 @@ import { extractDominantColor, applyBackground, updatePalette, getPalette, isLig
 import { createVisualizer } from './visualizer/index.js';
 import { captureSystemAudio } from './audioCapture.js';
 import { createHud, setNeonTitle } from './hud.js';
+import { createTerminal } from './terminal.js';
 
 // ---- Visualizer ----
 // Created once and reused across sorting sessions, so the system-audio
@@ -59,6 +60,20 @@ async function startVisualizer() {
 
 window.addEventListener('resize', () => layoutVisualizer());
 
+document.getElementById('sync-btn').addEventListener('click', syncPlaylists);
+
+// leaving the shelf brings the lyrics back
+const shelfEl = document.getElementById('playlist-shelf');
+shelfEl.addEventListener('mouseleave', () => terminal.showLyrics());
+shelfEl.addEventListener('focusout', (e) => { if (!shelfEl.contains(e.relatedTarget)) terminal.showLyrics(); });
+// vertical mouse wheel scrolls the shelf sideways
+shelfEl.addEventListener('wheel', (e) => {
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    shelfEl.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }
+}, { passive: false });
+
 let tracks = [];
 let currentIndex = 0;
 let totalTracks = 0;
@@ -102,9 +117,10 @@ function formatTime(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '00')}`;
 }
 
-function startTrackProgress(durationMs) {
+// startAt: ms already played, so resuming after a pause carries on from there
+function startTrackProgress(durationMs, startAt = 0) {
   trackDuration = durationMs;
-  playStartTime = Date.now();
+  playStartTime = Date.now() - startAt;
   pausedAt = 0;
   if (trackProgressRaf) cancelAnimationFrame(trackProgressRaf);
 
@@ -121,6 +137,14 @@ function startTrackProgress(durationMs) {
   trackProgressRaf = requestAnimationFrame(tick);
 }
 
+// ms into the current song, or null if playback never started
+function playbackPosition() {
+  if (playStartTime == null) return null;
+  return isPlaying ? Math.min(Date.now() - playStartTime, trackDuration) : pausedAt;
+}
+
+const terminal = createTerminal({ getPosition: playbackPosition });
+
 function stopTrackProgress() {
   if (trackProgressRaf) { cancelAnimationFrame(trackProgressRaf); trackProgressRaf = null; }
 }
@@ -135,8 +159,7 @@ async function togglePlayPause() {
     const track = tracks[currentIndex]?.track;
     await window.spotify.play({ deviceId: spotifyDeviceId, trackUri: track?.uri });
     isPlaying = true;
-    playStartTime = Date.now() - pausedAt;
-    startTrackProgress(trackDuration);
+    startTrackProgress(trackDuration, pausedAt);
   }
   document.getElementById('playpause-btn').textContent = isPlaying ? '⏸' : '▶';
 }
@@ -199,7 +222,7 @@ async function showSourcePicker() {
   ]);
 
   const progress = cfg.progress || {};
-  const ownedPlaylists = (plRes.items || []).filter(p => p.owner.id === userId);
+  const ownedPlaylists = ownPlaylists(plRes);
 
   hide('loading-screen');
   show('source-picker');
@@ -312,7 +335,7 @@ async function loadSorter(total) {
 
   tracks = new Array(totalTracks);
   firstBatch.items.forEach((item, i) => { tracks[batchOffset + i] = item; });
-  playlists = (plRes.items || []).filter(p => p.owner.id === userId);
+  playlists = ownPlaylists(plRes);
 
   hide('loading-screen');
 
@@ -360,6 +383,7 @@ function showSong(index) {
   if (!item) return;
   const track = item.track;
 
+  terminal.setTrack(track);
   const nameEl = document.getElementById('track-name');
   setNeonTitle(nameEl, track.name);
   nameEl.classList.remove('glitch');
@@ -381,36 +405,61 @@ function showSong(index) {
   document.querySelectorAll('.art-ghost').forEach(g => { g.src = imgEl.src ? img.url : ''; });
 }
 
+// only playlists the user owns can be added to
+function ownPlaylists(res) {
+  return (res?.items || []).filter(p => p?.owner?.id === userId);
+}
+
+// Re-load playlists from Spotify (picks up ones created, renamed or deleted
+// in the Spotify app). Manual, via the Sync button, so it's one request batch
+// when wanted rather than on every song.
+async function syncPlaylists() {
+  const btn = document.getElementById('sync-btn');
+  btn.disabled = true;
+  btn.classList.add('busy');
+  btn.textContent = '⟳ SYNCING';
+  try {
+    const before = new Set(playlists.map(p => p.id));
+    playlists = ownPlaylists(await window.spotify.getPlaylists());
+    terminal.forgetPlaylist(); // song lists may have changed too
+    renderPlaylists();
+    const now = new Set(playlists.map(p => p.id));
+    const added = [...now].filter(id => !before.has(id)).length;
+    const removed = [...before].filter(id => !now.has(id)).length;
+    const parts = [added && `${added} added`, removed && `${removed} removed`].filter(Boolean);
+    toast(parts.length ? `Playlists synced: ${parts.join(', ')}` : 'Playlists up to date');
+  } catch (e) {
+    toast('Sync failed', '#e74c3c');
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('busy');
+    btn.textContent = '⟳ SYNC';
+  }
+}
+
 function renderPlaylists() {
-  const list = document.getElementById('playlist-list');
-  list.innerHTML = '';
-  playlists.forEach((pl, i) => {
+  const shelf = document.getElementById('playlist-shelf');
+  shelf.replaceChildren();
+  playlists.forEach(pl => {
     const btn = document.createElement('button');
-    btn.className = 'playlist-btn';
-    const index = document.createElement('i');
-    index.className = 'pl-index';
-    index.textContent = String(i + 1).padStart(2, '0');
-    btn.appendChild(index);
+    btn.className = 'shelf-cover';
+    btn.title = pl.name;
     const imgUrl = pl.images?.[0]?.url;
-    let thumb;
     if (imgUrl) {
-      thumb = document.createElement('img');
-      thumb.className = 'playlist-thumb';
-      thumb.src = imgUrl;
-      thumb.alt = '';
+      const img = document.createElement('img');
+      img.src = imgUrl;
+      img.alt = '';
+      btn.append(img);
     } else {
-      thumb = document.createElement('div');
-      thumb.className = 'playlist-thumb playlist-thumb-empty';
-      thumb.textContent = '♪';
+      const initials = document.createElement('span');
+      initials.className = 'initials';
+      initials.textContent = pl.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '♪';
+      btn.append(initials);
     }
-
-    const name = document.createElement('span');
-    name.textContent = pl.name;
-
-    btn.appendChild(thumb);
-    btn.appendChild(name);
+    btn.addEventListener('mouseenter', () => terminal.showPlaylist(pl));
+    btn.addEventListener('focus', () => terminal.showPlaylist(pl));
     btn.addEventListener('click', () => addToPlaylist(pl.id, pl.name));
-    list.appendChild(btn);
+    shelf.append(btn);
   });
 }
 
@@ -428,6 +477,7 @@ async function addToPlaylist(playlistId, playlistName) {
   const track = tracks[currentIndex]?.track;
   if (!track) return;
   await window.spotify.addToPlaylist({ playlistId, trackUri: track.uri });
+  terminal.forgetPlaylist(playlistId); // its song stream is out of date now
   toast(`Added to ${playlistName}`);
   await nextSong();
 }

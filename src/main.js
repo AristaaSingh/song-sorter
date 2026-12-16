@@ -180,10 +180,18 @@ ipcMain.handle('get-liked-songs', async (_, { offset, limit }) => {
   return res.body;
 });
 
+// All of the user's playlists, following Spotify's pages (50 per request).
+// Called on start and by the Sync button, so deleted ones drop out.
 ipcMain.handle('get-playlists', async () => {
   const cfg = loadConfig();
-  const res = await apiCall('GET', '/v1/me/playlists?limit=50', null, cfg.clientId);
-  return res.body;
+  const items = [];
+  for (let offset = 0; offset < 1000; offset += 50) {
+    const res = await apiCall('GET', `/v1/me/playlists?limit=50&offset=${offset}`, null, cfg.clientId);
+    const page = res.body?.items || [];
+    items.push(...page);
+    if (!res.body?.next || page.length === 0) break;
+  }
+  return { items, total: items.length };
 });
 
 ipcMain.handle('create-playlist', async (_, { name }) => {
@@ -232,10 +240,16 @@ ipcMain.handle('save-progress', (_, { key, index }) => {
   return true;
 });
 
+// Songs in a playlist. Spotify deprecated /tracks for /items, which names
+// each entry's song `item` instead of `track`; normalise so the rest of the
+// app can keep reading `.track`.
 ipcMain.handle('get-playlist-tracks', async (_, { playlistId, offset, limit }) => {
   const cfg = loadConfig();
-  const res = await apiCall('GET', `/v1/playlists/${playlistId}/tracks?offset=${offset}&limit=${limit}`, null, cfg.clientId);
-  return res.body;
+  const res = await apiCall('GET', `/v1/playlists/${playlistId}/items?offset=${offset}&limit=${limit}`, null, cfg.clientId);
+  if (res.status >= 400) console.warn('Playlist items failed:', res.status, res.body?.error?.message);
+  const body = res.body || {};
+  body.items = (body.items || []).map(entry => ({ ...entry, track: entry.track ?? entry.item }));
+  return body;
 });
 
 
@@ -263,6 +277,39 @@ ipcMain.handle('get-desktop-sources', async () => {
   return sources.map(s => ({ id: s.id, name: s.name }));
 });
 
+
+// ---- Lyrics (LRCLIB: free, no key; https://lrclib.net/docs) ----
+// Only the song's title, artist, album and length are sent.
+const LRCLIB = 'https://lrclib.net/api';
+const LRCLIB_HEADERS = { 'User-Agent': 'SongSorter (desktop app)' };
+const lyricsResult = r => ({
+  synced: r.syncedLyrics || null,
+  plain: r.plainLyrics || null,
+  instrumental: !!r.instrumental,
+});
+
+ipcMain.handle('get-lyrics', async (_, { track, artist, album, duration }) => {
+  try {
+    // exact match on all four fields first…
+    const exact = new URLSearchParams({
+      track_name: track, artist_name: artist, album_name: album, duration: String(Math.round(duration)),
+    });
+    let res = await fetch(`${LRCLIB}/get?${exact}`, { headers: LRCLIB_HEADERS });
+    if (res.ok) return lyricsResult(await res.json());
+
+    // …then a looser search (album or length often differ between releases)
+    const loose = new URLSearchParams({ track_name: track, artist_name: artist });
+    res = await fetch(`${LRCLIB}/search?${loose}`, { headers: LRCLIB_HEADERS });
+    if (!res.ok) return null;
+    const results = await res.json();
+    const best = results.find(r => r.syncedLyrics)
+      || results.find(r => r.plainLyrics || r.instrumental);
+    return best ? lyricsResult(best) : null;
+  } catch (e) {
+    console.warn('Lyrics lookup failed:', e.message);
+    return null;
+  }
+});
 
 ipcMain.handle('get-me', async () => {
   const cfg = loadConfig();

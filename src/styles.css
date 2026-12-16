@@ -43,6 +43,9 @@ body {
   display: grid;
   /* square art as wide as the window is tall, but always leave room for the info */
   grid-template-columns: min(100vh, 100vw - 480px) 1fr;
+  /* one row exactly the window's height: tall content must never stretch it,
+     or the art pane gets taller than it is wide and the cover zooms in */
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -171,11 +174,13 @@ body {
   position: relative;
   z-index: 2;
   min-width: 0;
+  min-height: 0;     /* fit inside the window; the terminal shrinks to make room */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: clamp(14px, 2.2vh, 26px);
-  padding: clamp(40px, 6vh, 80px) clamp(24px, 4vw, 72px) clamp(20px, 3vh, 40px) clamp(52px, 4.5vw, 84px); /* left side clears the katakana rail */
+  padding: clamp(30px, 4.5vh, 64px) clamp(24px, 4vw, 72px) clamp(18px, 2.6vh, 36px) clamp(52px, 4.5vw, 84px); /* left side clears the katakana rail */
 }
 /* content keeps a comfortable width on big screens */
 #info-pane > * { width: 100%; max-width: 620px; }
@@ -185,6 +190,7 @@ body {
    hud.js) the frame brightens and the copy slips further out. */
 #now-panel {
   position: relative;
+  flex-shrink: 0;    /* the playlist dock below gives up space instead */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -403,6 +409,32 @@ body.theme-light #track-name .neon {
   flex-direction: column;
   gap: 10px;
 }
+#dock-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#dock-head h3 { flex: 1; min-width: 0; }
+/* manual playlist sync, same offset-shadow style as the other buttons */
+#sync-btn {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border: 1px solid rgba(var(--neon2), .7);
+  background: rgba(var(--void), .5);
+  box-shadow: 2px 2px 0 rgba(var(--neon1), .6);
+  color: rgb(var(--neon2));
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  cursor: pointer;
+  transition: transform .1s, box-shadow .1s, background .15s;
+}
+#sync-btn:hover { background: rgba(var(--neon2), .14); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(var(--neon1), .9); }
+#sync-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 rgba(var(--neon1), .9); }
+#sync-btn:disabled { opacity: .6; cursor: default; transform: none; }
+#sync-btn.busy::after { content: '_'; animation: term-blink 1s steps(1) infinite; }
+
 #playlist-dock h3 {
   display: flex;
   align-items: center;
@@ -467,20 +499,164 @@ body.theme-light #track-name .neon {
 #create-add-btn:hover { filter: brightness(1.15); transform: translate(-1px, -1px); box-shadow: 5px 5px 0 rgb(var(--neon1)); }
 #create-add-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgb(var(--neon1)); }
 
-#playlist-list {
+/* Cover shelf: one scrolling row of playlist covers. The hovered cover lifts
+   and the others dim; its songs stream in the terminal below. */
+#playlist-shelf {
+  flex-shrink: 0;
+  display: flex;
+  gap: clamp(10px, 1.4vh, 16px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* room for the hovered cover to lift and for its offset shadow */
+  padding: 14px 10px 14px 4px;
+  margin: -10px -10px -6px -4px;
+}
+#playlist-shelf::-webkit-scrollbar { height: 3px; }
+#playlist-shelf::-webkit-scrollbar-thumb { background: rgba(var(--neon2), .5); }
+#source-list::-webkit-scrollbar { width: 3px; }
+#source-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+
+.shelf-cover {
+  position: relative;
+  flex-shrink: 0;
+  width: clamp(56px, 8.5vh, 88px);
+  height: clamp(56px, 8.5vh, 88px);
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  background: rgba(var(--ink), .08);
+  box-shadow: 4px 4px 0 rgba(var(--neon2), .55);
+  transition: transform .2s cubic-bezier(.2, 1.4, .4, 1), filter .2s, box-shadow .2s;
+}
+.shelf-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* playlists without a cover show their initials */
+.shelf-cover .initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-family: var(--mono);
+  font-size: clamp(14px, 2.2vh, 22px);
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: rgb(var(--neon2));
+  background: linear-gradient(135deg, rgba(var(--neon1), .25), rgba(var(--neon2), .12));
+}
+#playlist-shelf:hover .shelf-cover:not(:hover) { filter: saturate(.55) brightness(.6); }
+.shelf-cover:hover, .shelf-cover:focus-visible {
+  transform: translateY(-8px) scale(1.08);
+  box-shadow: 6px 6px 0 rgb(var(--neon1)), 0 0 22px rgba(var(--neon1), .5);
+  z-index: 1;
+  outline: none;
+}
+.shelf-cover:active { transform: translateY(-4px) scale(1.02); }
+
+/* Terminal: lyrics by default, a hovered playlist's song stream otherwise.
+   Same misregistered double outline as the now-playing panel. */
+#terminal {
+  position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 90px;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  margin: 0 -8px;
-  padding: 0 8px 4px;
-  -webkit-mask-image: linear-gradient(to bottom, #000 85%, transparent);
+  gap: 10px;
+  padding: clamp(12px, 1.8vh, 18px) clamp(14px, 1.6vw, 20px);
+  background: rgba(var(--void), .55);
+  border: 1px solid rgba(var(--neon1), .7);
+  margin-right: 6px;   /* room for the offset outline */
+  margin-bottom: 6px;
 }
-#playlist-list::-webkit-scrollbar { width: 3px; }
-#source-list::-webkit-scrollbar { width: 3px; }
-#playlist-list::-webkit-scrollbar-thumb { background: rgba(var(--neon2), .5); }
-#source-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+#terminal::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid rgba(var(--neon2), .55);
+  transform: translate(5px, 5px);
+  pointer-events: none;
+}
+#term-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .18em;
+  white-space: nowrap;
+}
+#term-title {
+  color: rgb(var(--neon3));
+  text-shadow: 0 0 8px rgba(var(--neon3), .6);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#term-meta {
+  color: rgba(var(--ink), .45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#term-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+}
+.term-msg {
+  position: absolute;
+  top: 40%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: .2em;
+  color: rgba(var(--ink), .4);
+}
+.term-msg.blink::after { content: '_'; animation: term-blink 1s steps(1) infinite; }
+@keyframes term-blink { 50% { opacity: 0; } }
+
+/* lyrics */
+.term-lines {
+  transition: transform .55s cubic-bezier(.2, .8, .2, 1);
+  padding: 30% 0 50%;
+}
+.term-lines.plain { transition: transform .3s linear; }
+.term-line {
+  font-size: clamp(12px, 1.6vh, 15px);
+  line-height: 1.75;
+  letter-spacing: .03em;
+  color: rgba(var(--ink), .5);
+  transition: color .3s, text-shadow .3s, transform .3s;
+  transform-origin: left center;
+}
+.term-line.past { color: rgba(var(--ink), .22); }
+.term-line.now {
+  color: color-mix(in srgb, rgb(var(--neon1)) 30%, white);
+  text-shadow: 0 0 8px rgba(var(--neon1), .9), 0 0 22px rgba(var(--neon1), .5);
+  transform: translateX(10px);
+}
+.term-line.now::before { content: '▸ '; color: rgb(var(--neon1)); margin-left: -1.4em; }
+body.theme-light .term-line.now { color: rgb(var(--ink)); text-shadow: 0 0 10px rgba(var(--neon1), .6); }
+
+/* playlist data stream: songs scrolling up like a terminal log */
+.term-stream {
+  font-size: clamp(10px, 1.4vh, 12px);
+  line-height: 1.85;
+  letter-spacing: .04em;
+  color: rgba(var(--neon2), .8);
+  animation: term-stream-up linear infinite; /* duration set by terminal.js */
+}
+.term-stream div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term-stream b { color: rgba(var(--neon1), .9); font-weight: 600; margin-right: 10px; }
+@keyframes term-stream-up { to { transform: translateY(-50%); } }
 
 /* ---- Shared components ---- */
 input[type="text"] {
@@ -516,70 +692,6 @@ input:focus { border-color: #1db954; }
   padding: 8px 14px;
 }
 
-.playlist-btn {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: clamp(12px, 1.6vh, 18px);
-  width: 100%;
-  padding: clamp(8px, 1.3vh, 14px) 10px clamp(10px, 1.5vh, 16px);
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid rgba(var(--ink), .06);
-  color: rgba(var(--ink), .85);
-  /* same HUD lettering as the headings */
-  font-family: var(--mono);
-  font-size: clamp(12px, 1.7vh, 15px);
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  text-align: left;
-  cursor: pointer;
-  transition: background .15s, color .15s, transform .12s, box-shadow .15s;
-}
-.playlist-btn:hover {
-  background: linear-gradient(90deg, rgba(var(--neon1), .22), transparent 75%);
-  box-shadow: inset 2px 0 0 rgb(var(--neon1));
-  color: rgb(var(--ink));
-  transform: translateX(3px);
-}
-.playlist-btn:hover span {
-  text-shadow: -1px 0 rgba(var(--neon1), .8), 1px 0 rgba(var(--neon2), .8);
-}
-.playlist-btn:active { transform: translateX(3px) scale(0.98); opacity: .75; }
-.pl-index {
-  flex-shrink: 0;
-  width: 22px;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-style: normal;
-  color: rgba(var(--neon2), .7);
-}
-.playlist-btn:hover .pl-index { color: rgb(var(--neon1)); }
-.playlist-btn:hover .playlist-thumb { box-shadow: 6px 6px 0 rgb(var(--neon1)); }
-.playlist-btn span {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.playlist-thumb {
-  width: clamp(52px, 8vh, 80px);
-  height: clamp(52px, 8vh, 80px);
-  object-fit: cover;
-  flex-shrink: 0;
-  background: rgba(var(--ink), .08);
-  box-shadow: 4px 4px 0 rgba(var(--neon2), .55);
-  transition: box-shadow .15s;
-}
-.playlist-thumb-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-  color: rgba(var(--ink), .4);
-}
 
 /* ---- Full-screen states ---- */
 #loading-screen, #done-screen {

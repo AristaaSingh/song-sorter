@@ -93,12 +93,21 @@
       </div>
 
       <div id="playlist-dock">
-        <h3>Add to playlist</h3>
+        <div id="dock-head">
+          <h3>Add to playlist</h3>
+          <button id="sync-btn" title="Re-load your playlists from Spotify">⟳ SYNC</button>
+        </div>
         <div id="new-playlist-row">
           <input id="new-playlist-input" type="text" placeholder="> new playlist_" />
           <button class="icon-btn" id="create-add-btn" title="Create &amp; add">+</button>
         </div>
-        <div id="playlist-list"></div>
+        <!-- cover shelf: hover a cover to read the playlist in the terminal -->
+        <div id="playlist-shelf"></div>
+        <!-- terminal: current song's lyrics, or the hovered playlist's songs -->
+        <div id="terminal">
+          <div id="term-head"><span id="term-title">&gt; LYRICS</span><span id="term-meta"></span></div>
+          <div id="term-body"></div>
+        </div>
       </div>
     </div>
 
