@@ -38,44 +38,64 @@
   <!-- Main sorter: centered stage -->
   <div id="sorter-wrap" class="hidden">
 
-    <!-- Stage: album art with the beat visualizer drawn around it -->
-    <div id="stage">
-      <canvas id="waveform"></canvas>
-      <div id="album-art-wrap">
+    <!-- Ring visualizer: covers the window, centred behind the title + controls -->
+    <canvas id="waveform"></canvas>
+
+    <!-- Album art, full height down the left, fading into the background -->
+    <div id="art-pane">
+      <!-- hover: tilts toward the mouse, scan beam + scanlines, RGB split on kicks -->
+      <div id="art-holo">
         <img id="album-art" src="" alt="" crossorigin="anonymous" />
-        <div id="album-controls-overlay">
-          <button class="album-ctrl-btn" id="prev-btn">⏮</button>
-          <button class="album-ctrl-btn main" id="playpause-btn">⏸</button>
-          <button class="album-ctrl-btn" id="next-btn">⏭</button>
-        </div>
+        <img class="art-ghost red" src="" alt="" />
+        <img class="art-ghost cyan" src="" alt="" />
+        <div class="art-beam"></div>
       </div>
     </div>
+    <!-- katakana rail ("Song Sorter") over the faded edge of the art -->
+    <div id="kana-rail" aria-hidden="true"><div class="kana-stream"><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span></div></div>
 
-    <!-- Track info + progress -->
-    <div id="track-panel">
-      <div id="track-info">
-        <div id="track-name">—</div>
-        <div id="artist-name">—</div>
-        <div id="album-name">—</div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="only-red"><feColorMatrix values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>
+      <filter id="only-cyan"><feColorMatrix values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/></filter>
+    </svg>
+
+    <div id="info-pane">
+      <!-- now playing: glass panel whose neon edge lights up on kicks -->
+      <div id="now-panel">
+        <div id="progress-label">0 / 0</div>
+
+        <div id="track-info">
+          <div id="track-name">—</div>
+          <div id="artist-name">—</div>
+          <div id="album-name">—</div>
       </div>
-      <div id="track-progress-wrap">
-        <div id="track-progress-bar"><div id="track-progress-fill"></div></div>
-        <div id="track-time-row">
-          <span id="track-time-current">0:00</span>
-          <span id="track-time-total">0:00</span>
+
+        <div id="readouts">
+          <span>KEY <b id="ro-key">—</b></span>
+          <span>BPM <b id="ro-bpm">—</b></span>
+          <span>NRG <b id="ro-nrg">▯▯▯▯▯</b></span>
+        </div>
+        <canvas id="spectrum"></canvas>
+
+        <div id="track-progress-wrap">
+          <div id="track-progress-bar"><div id="track-progress-fill"></div></div>
+          <div id="track-time-row">
+            <span id="track-time-current">0:00</span>
+            <span id="track-time-total">0:00</span>
+          </div>
+      </div>
+
+        <div id="playback-controls">
+          <button class="ctrl-btn" id="prev-btn" title="Previous">⏮</button>
+          <button class="ctrl-btn main" id="playpause-btn" title="Play / pause">⏸</button>
+          <button class="ctrl-btn" id="next-btn" title="Skip">⏭</button>
         </div>
       </div>
-    </div>
 
-    <!-- Playlist dock -->
-    <div id="playlist-dock">
-      <div id="dock-header">
+      <div id="playlist-dock">
         <h3>Add to playlist</h3>
-        <span id="progress-label">0 / 0</span>
-      </div>
-      <div id="dock-row">
         <div id="new-playlist-row">
-          <input id="new-playlist-input" type="text" placeholder="New playlist…" />
+          <input id="new-playlist-input" type="text" placeholder="> new playlist_" />
           <button class="icon-btn" id="create-add-btn" title="Create &amp; add">+</button>
         </div>
         <div id="playlist-list"></div>

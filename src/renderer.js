@@ -1,31 +1,63 @@
 import { extractDominantColor, applyBackground, updatePalette, getPalette, isLightTheme } from './background.js';
 import { createVisualizer } from './visualizer/index.js';
 import { captureSystemAudio } from './audioCapture.js';
+import { createHud, setNeonTitle } from './hud.js';
 
 // ---- Visualizer ----
 // Created once and reused across sorting sessions, so the system-audio
 // capture and audio engine are only set up a single time.
 let visualizer = null;
+let hud = null;
+
+// Ring sits behind the title + playback block. The title can wrap to one or
+// two lines, so this is re-measured for every song and on window resize.
+// Its size scales with the window height (95px at 620px tall).
+const ringRadius = () => Math.round(Math.min(150, Math.max(90, window.innerHeight * 0.153)));
+function ringLayout() {
+  const canvas = document.getElementById('waveform');
+  const box = canvas.getBoundingClientRect();
+  const top = document.getElementById('track-info').getBoundingClientRect();
+  const bottom = document.getElementById('playback-controls').getBoundingClientRect();
+  return {
+    width: canvas.clientWidth,
+    height: canvas.clientHeight,
+    center: {
+      x: (bottom.left + bottom.right) / 2 - box.left,
+      y: (top.top + bottom.bottom) / 2 - box.top,
+    },
+  };
+}
+
+function layoutVisualizer() {
+  if (!visualizer) return;
+  const { width, height, center } = ringLayout();
+  visualizer.resize(width, height, ringRadius(), center);
+}
 
 function pushVisualizerColors() {
-  visualizer?.setColors(getPalette(), { light: isLightTheme() });
+  const palette = getPalette();
+  // the HUD text and buttons use the same neon colours as the ring
+  palette.forEach((c, i) => document.documentElement.style.setProperty(`--neon${i + 1}`, c.join(', ')));
+  visualizer?.setColors(palette, { light: isLightTheme() });
+  hud?.setColors(palette, { light: isLightTheme() });
 }
 
 async function startVisualizer() {
   if (!visualizer) {
-    const stage = document.getElementById('stage');
-    const art = document.getElementById('album-art-wrap');
+    const stream = await captureSystemAudio();
     visualizer = createVisualizer({
       canvas: document.getElementById('waveform'),
-      stream: await captureSystemAudio(),
-      width: stage.clientWidth,
-      height: stage.clientHeight,
-      ringRadius: (art.clientWidth / 2) * 1.22, // just outside the album art
+      stream,
+      ringRadius: ringRadius(),
+      ...ringLayout(),
     });
+    hud = createHud(visualizer);
     pushVisualizerColors();
   }
   visualizer.start();
 }
+
+window.addEventListener('resize', () => layoutVisualizer());
 
 let tracks = [];
 let currentIndex = 0;
@@ -321,15 +353,21 @@ async function ensureTrack(index) {
 }
 
 function showSong(index) {
-  document.getElementById('progress-label').textContent = `${index + 1} / ${totalTracks}`;
+  document.getElementById('progress-label').textContent =
+    `TRK ${String(index + 1).padStart(3, '0')} / ${String(totalTracks).padStart(3, '0')}`;
 
   const item = tracks[index];
   if (!item) return;
   const track = item.track;
 
-  document.getElementById('track-name').textContent = track.name;
+  const nameEl = document.getElementById('track-name');
+  setNeonTitle(nameEl, track.name);
+  nameEl.classList.remove('glitch');
+  void nameEl.offsetWidth; // restart the glitch-in animation
+  nameEl.classList.add('glitch');
   document.getElementById('artist-name').textContent = track.artists.map(a => a.name).join(', ');
   document.getElementById('album-name').textContent = track.album.name;
+  layoutVisualizer(); // title height may have changed
 
   const img = track.album.images[0];
   const imgEl = document.getElementById('album-art');
@@ -339,14 +377,20 @@ function showSong(index) {
     pushVisualizerColors();
   };
   imgEl.src = img ? img.url : '';
+  // copies used for the hologram's RGB split
+  document.querySelectorAll('.art-ghost').forEach(g => { g.src = imgEl.src ? img.url : ''; });
 }
 
 function renderPlaylists() {
   const list = document.getElementById('playlist-list');
   list.innerHTML = '';
-  playlists.forEach(pl => {
+  playlists.forEach((pl, i) => {
     const btn = document.createElement('button');
     btn.className = 'playlist-btn';
+    const index = document.createElement('i');
+    index.className = 'pl-index';
+    index.textContent = String(i + 1).padStart(2, '0');
+    btn.appendChild(index);
     const imgUrl = pl.images?.[0]?.url;
     let thumb;
     if (imgUrl) {
@@ -466,13 +510,6 @@ document.getElementById('sort-another-btn').addEventListener('click', () => {
 document.getElementById('new-playlist-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') createAndAdd();
 });
-// vertical mouse wheel scrolls the playlist strip sideways
-document.getElementById('playlist-list').addEventListener('wheel', (e) => {
-  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-    e.currentTarget.scrollLeft += e.deltaY;
-    e.preventDefault();
-  }
-}, { passive: false });
 
 init().catch(err => {
   document.body.style.cssText = 'display:flex;align-items:center;justify-content:center;';

@@ -19,11 +19,16 @@ const MID_LOW_HZ = 250, MID_HIGH_HZ = 2000;    // vocals, synths, guitars
 const HIGH_LOW_HZ = 2000, HIGH_HIGH_HZ = 8000; // hi-hats, snares, claps
 const TEXTURE_PEAK_DECAY = 0.99;               // running peaks for normalisation
 
+// Spectrum meter: log-spaced bands, like a graphic EQ
+const BAND_COUNT = 24;
+const BAND_LOW_HZ = 40, BAND_HIGH_HZ = 12000;
+
 // Creates a detector reading from `source` (any Web Audio node) in `ctx`.
 // Call update() once per animation frame. It returns:
 //   strength: 0–1 how hard the kick that just landed was (0 = no beat)
 //   mid:      0–1 mid-range loudness relative to its recent peak
 //   highHit:  0–1 strength of a hi-hat/snare hit this frame
+//   bands:    Float32Array(24), 0–1 loudness per log-spaced band, low → high
 export function createBeatDetector(ctx, source) {
   const analyser = ctx.createAnalyser();
   analyser.fftSize = FFT_SIZE;
@@ -41,6 +46,14 @@ export function createBeatDetector(ctx, source) {
   const midEnd = Math.ceil(MID_HIGH_HZ / binHz);
   const highStart = Math.floor(HIGH_LOW_HZ / binHz);
   const highEnd = Math.min(n - 1, Math.ceil(HIGH_HIGH_HZ / binHz));
+
+  // band i covers bins [bandEdges[i], bandEdges[i + 1])
+  const bands = new Float32Array(BAND_COUNT);
+  const bandEdges = Array.from({ length: BAND_COUNT + 1 }, (_, i) => {
+    const hz = BAND_LOW_HZ * (BAND_HIGH_HZ / BAND_LOW_HZ) ** (i / BAND_COUNT);
+    return Math.min(n - 1, Math.round(hz / binHz));
+  });
+  for (let i = 1; i <= BAND_COUNT; i++) bandEdges[i] = Math.max(bandEdges[i], bandEdges[i - 1] + 1);
 
   const history = [];
   // one-frame lookahead for peak picking: we judge the previous frame once
@@ -85,6 +98,11 @@ export function createBeatDetector(ctx, source) {
     const mid = bandMean(midStart, midEnd);
     const hiFlux = highFlux();
     prevData.set(freqData);
+    for (let b = 0; b < BAND_COUNT; b++) {
+      let sum = 0;
+      for (let i = bandEdges[b]; i < bandEdges[b + 1]; i++) sum += freqData[i];
+      bands[b] = sum / ((bandEdges[b + 1] - bandEdges[b]) * 255);
+    }
 
     energyPeak = Math.max(energy, energyPeak * ENERGY_PEAK_DECAY, 0.01);
     midPeak = Math.max(mid, midPeak * TEXTURE_PEAK_DECAY, 0.01);
@@ -131,6 +149,7 @@ export function createBeatDetector(ctx, source) {
       strength,
       mid: mid / midPeak,
       highHit: (hiFlux / highFluxPeak) ** 2, // squared so only real hits register, not hiss
+      bands,
     };
   }
 

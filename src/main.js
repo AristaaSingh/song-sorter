@@ -276,9 +276,11 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // --- Bootstrap ---
 app.whenReady().then(() => {
   mainWindow = new BrowserWindow({
-    width: 880,
+    width: 1140,      // size when leaving full screen
     height: 620,
-    resizable: false,
+    minWidth: 1000,
+    minHeight: 600,
+    fullscreen: true,
     titleBarStyle: 'hiddenInset',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

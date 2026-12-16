@@ -1,13 +1,21 @@
 // Note-reactive neon ring visualizer. Self-contained: no imports from the app.
 //
-//   const viz = createVisualizer({ canvas, stream, width, height, ringRadius });
+//   const viz = createVisualizer({ canvas, stream, width, height, ringRadius, center });
 //   viz.setColors([[r,g,b], [r,g,b], [r,g,b]], { light: false });
-//   viz.start();  viz.stop();  viz.resize(w, h, ringRadius);  viz.destroy();
+//   viz.start();  viz.stop();  viz.resize(w, h, ringRadius, center);  viz.destroy();
+//   const off = viz.onFrame(info => …);  // per-frame music info for other UI
+//
+// onFrame listeners get { strength, peak, bands, key, bpm, energy }:
+//   strength 0–1 kick this frame, peak 0–1 smoothed kick swell,
+//   bands Float32Array(24) spectrum, key 'A MIN' | null, bpm | null, energy 0–1.
+//
+// `center` is { x, y } in CSS pixels within the canvas; defaults to the middle.
 //
 // `stream` is any MediaStream (or null to idle without audio). The caller owns
 // the stream; destroy() only frees the visualizer's own audio engine.
 
 import { createAudioAnalysis } from './audio.js';
+import { createMusicStats } from './stats.js';
 
 // ---- Notes around the ring ----
 // Ordered by the circle of fifths, so notes that sound good together sit next
@@ -27,11 +35,14 @@ const DEFAULT_PALETTE = [[255, 43, 214], [0, 240, 255], [45, 255, 130]];
 
 const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`;
 
-export function createVisualizer({ canvas, stream = null, width, height, ringRadius }) {
+export function createVisualizer({ canvas, stream = null, width, height, ringRadius, center }) {
   const ctx = canvas.getContext('2d');
   const audio = createAudioAnalysis(stream);
+  const stats = createMusicStats();
+  const listeners = new Set();
 
   let W = 0, H = 0, dpr = 1, baseR = 122;
+  let center_ = null; // null = middle of the canvas
   let palette = DEFAULT_PALETTE;
   let light = false;
 
@@ -49,11 +60,12 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
   let particles = [];
   let shocks = [];
 
-  function resize(w, h, r = baseR) {
+  function resize(w, h, r = baseR, c = center_) {
     dpr = window.devicePixelRatio || 1;
     W = w;
     H = h;
     baseR = r;
+    center_ = c ?? null;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
   }
@@ -103,29 +115,6 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     if (particles.length > MAX_PARTICLES) particles.splice(0, particles.length - MAX_PARTICLES);
   }
 
-  function drawGrid() {
-    // receding vaporwave floor grid below the horizon
-    const horizon = H * 0.7;
-    ctx.strokeStyle = rgba(palette[0], light ? 0.18 : 0.22);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    // horizontal lines, scrolling toward the viewer
-    const scroll = (t * 0.6) % 1;
-    for (let i = 0; i < 8; i++) {
-      const p = (i + scroll) / 8;
-      const y = horizon + (H - horizon) * p * p;
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-    }
-    // vertical lines converging at the vanishing point
-    const vx = W / 2;
-    for (let i = -10; i <= 10; i++) {
-      ctx.moveTo(vx + i * 12, horizon);
-      ctx.lineTo(vx + i * W * 0.12, H);
-    }
-    ctx.stroke();
-  }
-
   function ringPath(cx, cy, angles, radii, dx) {
     const n = radii.length;
     ctx.beginPath();
@@ -143,7 +132,9 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     const [C1, C2, C3] = palette;
     t += 1 / 60;
 
-    const { strength, mid, highHit, chroma } = audio.read();
+    const signals = audio.read();
+    const { strength, mid, highHit, chroma } = signals;
+    const music = stats.update(signals);
 
     // ---- beat response ----
     const target = strength ** 1.3;
@@ -163,8 +154,8 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
       noteLevel[k] += (target - noteLevel[k]) * (target > noteLevel[k] ? 0.35 : 0.08);
     }
 
-    const cx = W / 2;
-    const cy = H / 2;
+    const cx = center_ ? center_.x : W / 2;
+    const cy = center_ ? center_.y : H / 2;
     const R = baseR * (1 + 0.22 * peak) + Math.sin(t * 2) * 2;
 
     if (strength > 0.25) spawnParticles(strength, 1 + mid * 1.5); // busier music orbits faster
@@ -173,7 +164,6 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     // ---- render ----
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    drawGrid();
 
     ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
 
@@ -291,11 +281,17 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    // CRT scanlines
-    ctx.fillStyle = light ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.18)';
-    for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
+    if (listeners.size) {
+      const info = { strength, peak, bands: signals.bands, ...music };
+      for (const fn of listeners) fn(info);
+    }
 
     animId = requestAnimationFrame(frame);
+  }
+
+  function onFrame(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
   }
 
   function start() {
@@ -314,8 +310,8 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     audio.close();
   }
 
-  resize(width, height, ringRadius);
+  resize(width, height, ringRadius, center);
   setColors(DEFAULT_PALETTE);
 
-  return { start, stop, resize, setColors, destroy };
+  return { start, stop, resize, setColors, onFrame, destroy };
 }
