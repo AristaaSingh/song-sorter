@@ -4,6 +4,20 @@ let palette = [[255, 43, 214], [0, 240, 255], [45, 255, 130]];
 export function isLightTheme() { return lightTheme; }
 export function getPalette() { return palette; }
 
+// Both colour functions below read the same cover, so its pixels are sampled
+// once (50x50) and reused for the second call.
+let sampled = { src: null, data: null };
+function samplePixels(img) {
+  if (sampled.src !== img.src) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 50; canvas.height = 50;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 50, 50);
+    sampled = { src: img.src, data: ctx.getImageData(0, 0, 50, 50).data };
+  }
+  return sampled.data;
+}
+
 function rgbToHsl(r, g, b) {
   r /= 255; g /= 255; b /= 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
@@ -29,11 +43,7 @@ function hslToRgb(h, s, l) {
 // (high saturation, bright) for the visualizer.
 export function updatePalette(img) {
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 50; canvas.height = 50;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, 50, 50);
-    const data = ctx.getImageData(0, 0, 50, 50).data;
+    const data = samplePixels(img);
 
     // 24 hue buckets, weighted by saturation so vivid colours win
     const buckets = Array.from({ length: 24 }, () => ({ weight: 0, h: 0 }));
@@ -67,11 +77,7 @@ export function updatePalette(img) {
 
 export function extractDominantColor(img) {
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 50; canvas.height = 50;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, 50, 50);
-    const data = ctx.getImageData(0, 0, 50, 50).data;
+    const data = samplePixels(img);
 
     let bestR = 0, bestG = 0, bestB = 0, bestScore = -1;
     for (let i = 0; i < data.length; i += 12) {

@@ -89,7 +89,8 @@ let isPlaying = false;
 let playStartTime = null;
 let pausedAt = 0;
 let trackDuration = 0;
-let trackProgressRaf = null;
+let trackProgressTimer = null;
+const PROGRESS_UPDATE_MS = 250; // the bar's CSS transition smooths between updates
 
 // ---- UI helpers ----
 function show(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -127,20 +128,72 @@ function startTrackProgress(durationMs, startAt = 0) {
   trackDuration = durationMs;
   playStartTime = Date.now() - startAt;
   pausedAt = 0;
-  if (trackProgressRaf) cancelAnimationFrame(trackProgressRaf);
+  clearInterval(trackProgressTimer);
 
   document.getElementById('track-time-total').textContent = formatTime(durationMs);
 
   function tick() {
-    if (!isPlaying) return;
+    if (!isPlaying) return stopTrackProgress();
     const elapsed = Math.min(Date.now() - playStartTime, trackDuration);
-    const pct = (elapsed / trackDuration) * 100;
-    document.getElementById('track-progress-fill').style.width = pct + '%';
-    document.getElementById('track-time-current').textContent = formatTime(elapsed);
-    if (elapsed < trackDuration) trackProgressRaf = requestAnimationFrame(tick);
+    renderProgress(elapsed);
+    if (elapsed >= trackDuration) stopTrackProgress();
   }
-  trackProgressRaf = requestAnimationFrame(tick);
+  tick();
+  trackProgressTimer = setInterval(tick, PROGRESS_UPDATE_MS);
 }
+
+// ---- Sync with Spotify's real playback ----
+// The progress bar and lyrics run on a local timer. Every few seconds this
+// asks Spotify where it actually is and corrects the timer, so they stay in
+// step through drift, a play request that started late, or pausing/seeking
+// in the Spotify app itself.
+const PLAYBACK_SYNC_MS = 3000;
+const DRIFT_TOLERANCE_MS = 250;
+let lastControlAt = 0;
+
+const progressFill = document.getElementById('track-progress-fill');
+const progressTime = document.getElementById('track-time-current');
+function renderProgress(elapsed) {
+  if (!trackDuration) return;
+  progressFill.style.width = (elapsed / trackDuration) * 100 + '%';
+  const text = formatTime(elapsed);
+  if (progressTime.textContent !== text) progressTime.textContent = text;
+}
+
+async function syncPlayback() {
+  if (playbackSkipped || document.getElementById('sorter-wrap').classList.contains('hidden')) return;
+  // Spotify takes a moment to reflect our own play/pause; don't fight it
+  if (Date.now() - lastControlAt < 1500) return;
+
+  const sentAt = Date.now();
+  let state;
+  try { state = await window.spotify.getPlayback(); } catch { return; }
+  const track = tracks[currentIndex]?.track;
+  if (!state || !track || state.trackId !== track.id) return; // playing something else
+  // the answer is half a round trip old
+  const progress = state.progressMs + (Date.now() - sentAt) / 2;
+  if (!trackDuration) trackDuration = track.duration_ms;
+
+  if (state.isPlaying) {
+    if (!isPlaying) {
+      isPlaying = true;
+      document.getElementById('playpause-btn').textContent = '⏸';
+      startTrackProgress(trackDuration, progress);
+    } else if (Math.abs(playbackPosition() - progress) > DRIFT_TOLERANCE_MS) {
+      playStartTime = Date.now() - progress;
+    }
+  } else {
+    if (isPlaying) {
+      isPlaying = false;
+      stopTrackProgress();
+      document.getElementById('playpause-btn').textContent = '▶';
+    }
+    if (playStartTime == null) playStartTime = Date.now() - progress;
+    pausedAt = state.progressMs;
+    renderProgress(pausedAt);
+  }
+}
+setInterval(syncPlayback, PLAYBACK_SYNC_MS);
 
 // ms into the current song, or null if playback never started
 function playbackPosition() {
@@ -151,10 +204,15 @@ function playbackPosition() {
 const terminal = createTerminal({ getPosition: playbackPosition });
 
 function stopTrackProgress() {
-  if (trackProgressRaf) { cancelAnimationFrame(trackProgressRaf); trackProgressRaf = null; }
+  clearInterval(trackProgressTimer);
+  trackProgressTimer = null;
 }
 
+// Spotify answers play requests with 204, 200 or 202 (accepted)
+const playOk = status => status === 204 || status === 200 || status === 202;
+
 async function togglePlayPause() {
+  lastControlAt = Date.now();
   if (isPlaying) {
     await window.spotify.pausePlayback();
     isPlaying = false;
@@ -162,9 +220,16 @@ async function togglePlayPause() {
     stopTrackProgress();
   } else {
     const track = tracks[currentIndex]?.track;
-    await window.spotify.play({ deviceId: spotifyDeviceId, trackUri: track?.uri });
+    const resumeAt = pausedAt;
+    // plain resume: Spotify carries on exactly where it paused
+    let status = await window.spotify.play({ deviceId: spotifyDeviceId, resume: true });
+    // if that fails (e.g. Spotify lost the session), start this song at the paused spot
+    if (!playOk(status)) {
+      status = await window.spotify.play({ deviceId: spotifyDeviceId, trackUri: track?.uri, positionMs: resumeAt });
+    }
+    if (!playOk(status)) { toast('Could not resume playback', { error: true }); return; }
     isPlaying = true;
-    startTrackProgress(trackDuration, pausedAt);
+    startTrackProgress(trackDuration || track?.duration_ms || 0, resumeAt);
   }
   document.getElementById('playpause-btn').textContent = isPlaying ? '⏸' : '▶';
 }
@@ -207,7 +272,8 @@ async function playCurrentSong() {
   }
 
   const status = await window.spotify.play({ deviceId: spotifyDeviceId, trackUri: track.uri });
-  isPlaying = (status === 204 || status === 200);
+  lastControlAt = Date.now();
+  isPlaying = playOk(status);
   if (isPlaying) {
     document.getElementById('playpause-btn').textContent = '⏸';
     startTrackProgress(track.duration_ms);

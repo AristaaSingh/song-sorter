@@ -9,7 +9,8 @@ const GAP = 2;     // px between segments
 const $ = id => document.getElementById(id);
 
 export function createHud(visualizer) {
-  const sorter = $('sorter-wrap');
+  // only these use --beat; setting it on a parent would restyle the whole screen
+  const beatEls = [$('now-panel'), $('kana-rail')];
   const artPane = $('art-pane');
   const keyEl = $('ro-key'), bpmEl = $('ro-bpm'), nrgEl = $('ro-nrg');
   const canvas = $('spectrum');
@@ -18,7 +19,9 @@ export function createHud(visualizer) {
   let colors = { lit: 'rgb(0,240,255)', hot: 'rgb(255,43,214)', dim: 'rgba(255,255,255,0.08)' };
   const levels = new Float32Array(COLS);
   let beat = 0;
+  let beatShown = '';
   let kickTimer = null;
+  let cssW = 0, cssH = 0; // spectrum size, measured on resize, not every frame
   let shown = {};
 
   // only touch the DOM when the text actually changes
@@ -26,14 +29,18 @@ export function createHud(visualizer) {
     if (shown[name] !== text) { el.textContent = text; shown[name] = text; }
   };
 
-  function drawSpectrum(bands) {
+  new ResizeObserver(([entry]) => {
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cssW = entry.contentRect.width;
+    cssH = entry.contentRect.height;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }).observe(canvas);
+
+  function drawSpectrum(bands) {
+    const w = cssW, h = cssH;
+    if (!w || !h) return;
+    ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
     const cw = (w - GAP * (COLS - 1)) / COLS;
@@ -55,7 +62,11 @@ export function createHud(visualizer) {
   visualizer.onFrame(({ strength, bands, key, bpm, energy }) => {
     // 10: panel edge (and the katakana rail) light up on kicks and fade out
     beat = Math.max(beat * 0.9, strength);
-    sorter.style.setProperty('--beat', beat.toFixed(3));
+    const value = beat < 0.005 ? '0' : beat.toFixed(2);
+    if (value !== beatShown) {
+      beatShown = value;
+      for (const el of beatEls) el.style.setProperty('--beat', value);
+    }
 
     // 04: RGB split on the art for hard kicks (always on)
     if (strength > 0.5) {

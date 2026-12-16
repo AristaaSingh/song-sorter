@@ -44,6 +44,24 @@ export function createTerminal({ getPosition }) {
   let lineEls = [];
   let currentLine = -1;
   let hoverToken = 0;
+  let plainTravel = 0;    // how far plain lyrics scroll over the song, measured on render/resize
+  let looping = false;    // the follow-playback loop only runs while it has work
+  let visible = true;
+
+  // re-measure when the terminal changes size
+  new ResizeObserver(() => {
+    if (lyrics.kind === 'plain' && linesEl) measurePlain();
+    currentLine = -1; // re-anchor synced lyrics on the next frame
+  }).observe(body);
+  // pause the loop while the terminal is off screen (other screens, hidden window)
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    if (visible) startLoop();
+  }).observe(body);
+
+  function measurePlain() {
+    plainTravel = Math.max(0, linesEl.scrollHeight - body.clientHeight * 0.6);
+  }
 
   function header(title, meta = '') {
     titleEl.textContent = title;
@@ -66,7 +84,8 @@ export function createTerminal({ getPosition }) {
     switch (lyrics.kind) {
       case 'loading': header('> LYRICS', name); return message('DECRYPTING LYRICS', true);
       case 'instrumental': header('> LYRICS', name); return message('// INSTRUMENTAL');
-      case 'none': header('> LYRICS', name); return message(track ? 'NO LYRICS FOUND' : 'NO SIGNAL', true);
+      case 'none': header('> LYRICS', name);
+        return message(!track ? 'NO SIGNAL' : lyrics.offline ? 'LYRICS SERVER UNREACHABLE' : 'NO LYRICS FOUND', true);
     }
     header('> LYRICS', `${lyrics.kind === 'synced' ? 'SYNCED' : 'PLAIN'} // ${name}`);
     linesEl = document.createElement('div');
@@ -80,7 +99,8 @@ export function createTerminal({ getPosition }) {
     });
     body.replaceChildren(linesEl);
     currentLine = -1;
-    tick();
+    if (lyrics.kind === 'plain') measurePlain();
+    startLoop();
   }
 
   async function loadLyrics(t) {
@@ -91,6 +111,7 @@ export function createTerminal({ getPosition }) {
         album: t.album?.name ?? '',
         duration: (t.duration_ms ?? 0) / 1000,
       });
+      if (res?.error) return { kind: 'error' };
       if (res?.synced) {
         const lines = parseLrc(res.synced);
         if (lines.length) return { kind: 'synced', lines };
@@ -101,6 +122,7 @@ export function createTerminal({ getPosition }) {
       if (res?.instrumental) return { kind: 'instrumental' };
     } catch (e) {
       console.warn('Lyrics unavailable:', e.message);
+      return { kind: 'error' };
     }
     return { kind: 'none' };
   }
@@ -115,17 +137,30 @@ export function createTerminal({ getPosition }) {
     }
     lyrics = { kind: 'loading' };
     renderLyrics();
-    const result = await loadLyrics(t);
-    lyricsCache.set(t.id, result);
+    let result = await loadLyrics(t);
+    // LRCLIB unreachable or slow: try again a couple of times, and don't
+    // remember the failure, so coming back to the song tries afresh
+    for (let attempt = 1; result.kind === 'error' && attempt <= 2 && track === t; attempt++) {
+      await new Promise(r => setTimeout(r, 3000 * attempt));
+      if (track === t) result = await loadLyrics(t);
+    }
+    if (result.kind !== 'error') lyricsCache.set(t.id, result);
+    else result = { kind: 'none', offline: true };
     if (track !== t) return; // skipped to another song while loading
     lyrics = result;
     renderLyrics();
   }
 
   // follow playback: light the current line and keep it in view
-  function tick() {
+  function startLoop() {
+    if (looping) return;
+    looping = true;
     requestAnimationFrame(tick);
-    if (mode !== 'lyrics' || !linesEl || !lineEls.length) return;
+  }
+
+  function tick() {
+    if (!visible || mode !== 'lyrics' || !linesEl || !lineEls.length) { looping = false; return; }
+    requestAnimationFrame(tick);
     const pos = getPosition();
 
     if (lyrics.kind === 'synced') {
@@ -146,11 +181,9 @@ export function createTerminal({ getPosition }) {
       // no timestamps: scroll through at the song's pace
       const duration = track?.duration_ms || 1;
       const frac = pos == null ? 0 : Math.min(1, pos / duration);
-      const travel = Math.max(0, linesEl.scrollHeight - body.clientHeight * 0.6);
-      linesEl.style.transform = `translateY(${-frac * travel}px)`;
+      linesEl.style.transform = `translateY(${-frac * plainTravel}px)`;
     }
   }
-  requestAnimationFrame(tick);
 
   function showLyrics() {
     hoverToken++;

@@ -5,9 +5,9 @@
 //   viz.start();  viz.stop();  viz.resize(w, h, ringRadius, center);  viz.destroy();
 //   const off = viz.onFrame(info => …);  // per-frame music info for other UI
 //
-// onFrame listeners get { strength, peak, bands, key, bpm, energy }:
-//   strength 0–1 kick this frame, peak 0–1 smoothed kick swell,
-//   bands Float32Array(24) spectrum, key 'A MIN' | null, bpm | null, energy 0–1.
+// onFrame listeners get { strength, bands, key, bpm, energy }:
+//   strength 0–1 kick this frame, bands Float32Array(24) spectrum,
+//   key 'A MIN' | null, bpm | null, energy 0–1.
 //
 // `center` is { x, y } in CSS pixels within the canvas; defaults to the middle.
 //
@@ -25,6 +25,17 @@ const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A'
 const NOTE_ANGLES = FIFTHS.map((_, k) => -Math.PI / 2 + k * Math.PI / 6); // C at the top
 const LOBE_WIDTH = 0.24;   // radians; how wide each note's bulge is
 const LOBE_HEIGHT = 0.33;  // bulge height as a fraction of the ring radius
+
+// The ring is drawn as SEG points. How much each note's lobe lifts each point
+// never changes, so it's worked out once here instead of every frame.
+const SEG = 144;
+const SEG_ANGLES = Float32Array.from({ length: SEG }, (_, i) => -Math.PI / 2 + (i / SEG) * Math.PI * 2);
+const LOBE_WEIGHTS = Float32Array.from({ length: SEG * 12 }, (_, idx) => {
+  const i = Math.floor(idx / 12), k = idx % 12;
+  let d = Math.abs(SEG_ANGLES[i] - NOTE_ANGLES[k]) % (Math.PI * 2);
+  if (d > Math.PI) d = Math.PI * 2 - d;
+  return Math.exp(-((d / LOBE_WIDTH) ** 2));
+});
 
 // Particles live in polar coordinates around the ring centre: they burst
 // outward, a spring pulls them back to an orbit just outside the ring, and
@@ -59,6 +70,8 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
   let twistVel = 0;   // …on a spring that hi-hat/snare hits pluck
   let particles = [];
   let shocks = [];
+  const radii = new Float32Array(SEG);   // reused every frame
+  const angles = new Float32Array(SEG);
 
   function resize(w, h, r = baseR, c = center_) {
     dpr = window.devicePixelRatio || 1;
@@ -66,8 +79,11 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     H = h;
     baseR = r;
     center_ = c ?? null;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
+    // resizing a canvas clears and reallocates it, so only when the size changes
+    if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
   }
 
   function setColors(newPalette, opts = {}) {
@@ -188,18 +204,11 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     }
 
     // ring shape: each sounding note pushes out a lobe at its position
-    const SEG = 144;
     const lobeH = baseR * LOBE_HEIGHT;
-    const radii = new Array(SEG);
-    const angles = new Array(SEG);
     for (let i = 0; i < SEG; i++) {
-      const a = -Math.PI / 2 + (i / SEG) * Math.PI * 2;
+      const a = SEG_ANGLES[i];
       let bulge = 0;
-      for (let k = 0; k < 12; k++) {
-        let d = Math.abs(a - NOTE_ANGLES[k]) % (Math.PI * 2);
-        if (d > Math.PI) d = Math.PI * 2 - d;
-        bulge += noteLevel[k] * Math.exp(-((d / LOBE_WIDTH) ** 2));
-      }
+      for (let k = 0; k < 12; k++) bulge += noteLevel[k] * LOBE_WEIGHTS[i * 12 + k];
       radii[i] = R + bulge * lobeH + Math.sin(a * 6 + t * 3) * (0.8 + peak * 3);
       // tangential wiggle: points slide along the ring, by varying amounts
       angles[i] = a + twist * 0.12 * Math.sin(a * 4 + t * 2);
@@ -282,7 +291,7 @@ export function createVisualizer({ canvas, stream = null, width, height, ringRad
     }
 
     if (listeners.size) {
-      const info = { strength, peak, bands: signals.bands, ...music };
+      const info = { strength, bands: signals.bands, ...music };
       for (const fn of listeners) fn(info);
     }
 

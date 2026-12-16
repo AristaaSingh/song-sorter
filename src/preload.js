@@ -18,4 +18,5 @@ contextBridge.exposeInMainWorld('spotify', {
   getMe: () => ipcRenderer.invoke('get-me'),
   getDesktopSources: () => ipcRenderer.invoke('get-desktop-sources'),
   getLyrics: (opts) => ipcRenderer.invoke('get-lyrics', opts),
+  getPlayback: () => ipcRenderer.invoke('get-playback'),
 });

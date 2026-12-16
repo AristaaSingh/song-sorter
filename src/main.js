@@ -259,11 +259,32 @@ ipcMain.handle('pause-playback', async () => {
   return res.status;
 });
 
-ipcMain.handle('play', async (_, { deviceId, trackUri }) => {
+// resume: continue whatever Spotify paused, exactly where it stopped (no track
+//   in the request, which is what makes Spotify resume instead of restart).
+// Otherwise starts trackUri, at positionMs if given.
+ipcMain.handle('play', async (_, { deviceId, trackUri, positionMs = 0, resume = false }) => {
   const cfg = loadConfig();
   const endpoint = deviceId ? `/v1/me/player/play?device_id=${deviceId}` : '/v1/me/player/play';
-  const res = await apiCall('PUT', endpoint, { uris: [trackUri] }, cfg.clientId);
+  let body = null;
+  if (!resume) {
+    body = { uris: [trackUri] };
+    if (positionMs > 0) body.position_ms = Math.round(positionMs);
+  }
+  const res = await apiCall('PUT', endpoint, body, cfg.clientId);
   return res.status;
+});
+
+// What Spotify is actually playing and how far in, so the app's progress bar
+// and lyrics can correct themselves (drift, or pausing/seeking in Spotify).
+ipcMain.handle('get-playback', async () => {
+  const cfg = loadConfig();
+  const res = await apiCall('GET', '/v1/me/player', null, cfg.clientId);
+  if (res.status !== 200 || !res.body) return null; // 204: nothing playing
+  return {
+    isPlaying: !!res.body.is_playing,
+    progressMs: res.body.progress_ms ?? 0,
+    trackId: res.body.item?.id ?? null,
+  };
 });
 
 ipcMain.handle('get-devices', async () => {
@@ -288,27 +309,53 @@ const lyricsResult = r => ({
   instrumental: !!r.instrumental,
 });
 
+// Returns lyrics, null when LRCLIB has none, or { error: true } when it
+// couldn't be reached (so the window retries instead of showing "none").
+const LYRICS_TIMEOUT_MS = 10000;
+async function lrclib(path, params) {
+  const res = await fetch(`${LRCLIB}/${path}?${new URLSearchParams(params)}`, {
+    headers: LRCLIB_HEADERS, signal: AbortSignal.timeout(LYRICS_TIMEOUT_MS),
+  });
+  if (res.status === 404) return null;          // genuinely not there
+  if (!res.ok) throw new Error(`LRCLIB ${res.status}`);
+  return res.json();
+}
+
 ipcMain.handle('get-lyrics', async (_, { track, artist, album, duration }) => {
+  // exact match on all four fields first…
+  let exactMatch = null, exactFailed = false;
   try {
-    // exact match on all four fields first…
-    const exact = new URLSearchParams({
+    exactMatch = await lrclib('get', {
       track_name: track, artist_name: artist, album_name: album, duration: String(Math.round(duration)),
     });
-    let res = await fetch(`${LRCLIB}/get?${exact}`, { headers: LRCLIB_HEADERS });
-    if (res.ok) return lyricsResult(await res.json());
-
-    // …then a looser search (album or length often differ between releases)
-    const loose = new URLSearchParams({ track_name: track, artist_name: artist });
-    res = await fetch(`${LRCLIB}/search?${loose}`, { headers: LRCLIB_HEADERS });
-    if (!res.ok) return null;
-    const results = await res.json();
-    const best = results.find(r => r.syncedLyrics)
-      || results.find(r => r.plainLyrics || r.instrumental);
-    return best ? lyricsResult(best) : null;
   } catch (e) {
+    exactFailed = true;
     console.warn('Lyrics lookup failed:', e.message);
-    return null;
   }
+  if (exactMatch?.syncedLyrics || exactMatch?.instrumental) return lyricsResult(exactMatch);
+
+  // …then a looser search (album or length often differ between releases).
+  // Also used when the exact match only has plain lyrics: another release
+  // of the same song often has synced ones. If this fails, fall back to
+  // whatever the exact match found.
+  let results;
+  try {
+    results = await lrclib('search', { track_name: track, artist_name: artist }) ?? [];
+  } catch (e) {
+    console.warn('Lyrics search failed:', e.message);
+    if (exactMatch) return lyricsResult(exactMatch);
+    return { error: true };
+  }
+  // prefer synced lyrics whose length is close to this song's
+  const synced = results
+    .filter(r => r.syncedLyrics)
+    .sort((a, b) => Math.abs(a.duration - duration) - Math.abs(b.duration - duration))[0];
+  if (synced && Math.abs(synced.duration - duration) < 15) return lyricsResult(synced);
+  if (exactMatch) return lyricsResult(exactMatch);
+  const best = synced || results.find(r => r.plainLyrics || r.instrumental);
+  if (best) return lyricsResult(best);
+  // the search worked but found nothing; only "none" if the exact lookup also worked
+  return exactFailed ? { error: true } : null;
 });
 
 ipcMain.handle('get-me', async () => {

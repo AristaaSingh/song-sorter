@@ -67,8 +67,8 @@ body {
   overflow: hidden;
   /* only the very right edge fades, so the whole cover stays visible */
   -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+  perspective: 1400px;   /* for the hover tilt */
 }
-#art-pane { perspective: 1400px; }
 
 /* Vertical buttons sitting on the art's faded right edge */
 #side-buttons {
@@ -122,7 +122,6 @@ body {
     0 0 4px rgba(var(--neon2), .9),
     0 0 calc(10px + 14px * var(--beat, 0)) rgba(var(--neon2), calc(.45 + .4 * var(--beat, 0)));
 }
-.k-c { color: rgba(var(--ink), .45); font-weight: 600; text-shadow: none; }
 .k-sep { color: rgba(var(--neon3), .6); }
 /* the gamertag keeps its own pastel pink on every track. The glow is a
    deeper pink than the letters: a glow in the same pale colour just reads as
@@ -267,7 +266,7 @@ body {
   --void: 8, 8, 14;
   --mono: 'SF Mono', ui-monospace, Menlo, monospace;
 }
-body.theme-light { --ink: 12, 12, 18; --void: 255, 255, 255; }
+body.theme-light { --ink: 12, 12, 18; --void: 255, 255, 255; color: #111; }
 
 #progress-label {
   align-self: center;
@@ -284,7 +283,6 @@ body.theme-light { --ink: 12, 12, 18; --void: 255, 255, 255; }
 #track-info { text-align: center; }
 #track-name {
   font-size: clamp(28px, 4vh, 48px);
-  font-weight: 800;
   line-height: 1.12;
   letter-spacing: -0.01em;
   display: -webkit-box;
@@ -368,7 +366,7 @@ body.theme-light #track-name .neon {
   width: 0%;
   background: linear-gradient(90deg, rgb(var(--neon1)), rgb(var(--neon2)));
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
-  transition: width .9s linear;
+  transition: width .25s linear;  /* matches the 250ms update in renderer.js */
 }
 #track-time-row {
   display: flex;
@@ -753,7 +751,6 @@ input:focus { border-color: #1db954; }
 #done-screen { color: #fff; font-size: 18px; font-weight: 600; }
 
 /* ---- Light theme (bright accent colours) ---- */
-body.theme-light { color: #111; }
 body.theme-light input[type="text"] {
   background: rgba(255,255,255,0.5);
   border-color: rgba(0,0,0,0.2);
