@@ -1,8 +1,71 @@
 let peakColor = { r: 45, g: 255, b: 130 };
 let lightTheme = false;
+let palette = [[255, 43, 214], [0, 240, 255], [45, 255, 130]];
 
 export function getPeakColor() { return peakColor; }
 export function isLightTheme() { return lightTheme; }
+export function getPalette() { return palette; }
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+
+// Picks up to 3 distinct hues from the album art and pushes them to neon
+// (high saturation, bright) for the visualizer.
+export function updatePalette(img) {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 50; canvas.height = 50;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 50, 50);
+    const data = ctx.getImageData(0, 0, 50, 50).data;
+
+    // 24 hue buckets, weighted by saturation so vivid colours win
+    const buckets = Array.from({ length: 24 }, () => ({ weight: 0, h: 0 }));
+    for (let i = 0; i < data.length; i += 4) {
+      const [h, s, l] = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      if (s < 0.2 || l < 0.12 || l > 0.92) continue;
+      const b = buckets[Math.floor(h / 15) % 24];
+      b.weight += s;
+      b.h += h * s;
+    }
+
+    const picked = [];
+    for (const b of [...buckets].sort((x, y) => y.weight - x.weight)) {
+      if (b.weight === 0 || picked.length === 3) break;
+      const hue = b.h / b.weight;
+      const distinct = picked.every(p => {
+        const diff = Math.abs(p - hue);
+        return Math.min(diff, 360 - diff) > 35;
+      });
+      if (distinct) picked.push(hue);
+    }
+
+    // fill gaps (e.g. monochrome covers) with neon offsets of the main hue
+    const base = picked[0] ?? 300;
+    const offsets = [0, 150, 210];
+    while (picked.length < 3) picked.push((base + offsets[picked.length]) % 360);
+
+    palette = picked.map(h => hslToRgb(h, 1, 0.6));
+  } catch { /* keep previous palette */ }
+}
 
 export function extractDominantColor(img) {
   try {
@@ -28,11 +91,7 @@ export function extractDominantColor(img) {
 }
 
 export function applyBackground(color) {
-  const tabEls = [
-    document.getElementById('cell-create-inner'),
-    document.getElementById('cell-playlists-inner'),
-    document.getElementById('cell-tracker'),
-  ];
+  const tabEls = [document.getElementById('playlist-dock')];
 
   if (!color) {
     document.body.style.background = '#0a0a0a';

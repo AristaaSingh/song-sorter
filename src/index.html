@@ -35,65 +35,53 @@
     <button class="btn btn-outline" id="sort-another-btn" style="margin-top:16px">← Sort another playlist</button>
   </div>
 
-  <!-- Main sorter grid -->
+  <!-- Main sorter: centered stage -->
   <div id="sorter-wrap" class="hidden">
-  <div id="sorter">
 
-    <!-- Left column: album + tracker, seamless -->
-    <div id="cell-left">
-
-      <div id="cell-album">
-        <div id="album-art-wrap">
-          <img id="album-art" src="" alt="" crossorigin="anonymous" />
-          <div id="album-controls-overlay">
-            <button class="album-ctrl-btn" id="prev-btn">⏮</button>
-            <button class="album-ctrl-btn main" id="playpause-btn">⏸</button>
-            <button class="album-ctrl-btn" id="next-btn">⏭</button>
-          </div>
+    <!-- Stage: album art with the beat visualizer drawn around it -->
+    <div id="stage">
+      <canvas id="waveform"></canvas>
+      <div id="album-art-wrap">
+        <img id="album-art" src="" alt="" crossorigin="anonymous" />
+        <div id="album-controls-overlay">
+          <button class="album-ctrl-btn" id="prev-btn">⏮</button>
+          <button class="album-ctrl-btn main" id="playpause-btn">⏸</button>
+          <button class="album-ctrl-btn" id="next-btn">⏭</button>
         </div>
       </div>
-
-      <div id="cell-tracker">
-        <div id="track-progress-wrap">
-          <div id="track-progress-bar"><div id="track-progress-fill"></div></div>
-          <div id="track-time-row">
-            <span id="track-time-current">0:00</span>
-            <span id="track-time-total">0:00</span>
-          </div>
-        </div>
-        <div id="track-info">
-          <div id="track-name">—</div>
-          <div id="artist-name">—</div>
-          <div id="album-name">—</div>
-        </div>
-        <span id="progress-label">0 / 0</span>
-      </div>
-
     </div>
 
-    <!-- Right column: waveform + unified add-to-playlist -->
-    <div id="cell-right-col">
-      <div id="cell-waveform">
-        <div id="waveform-wrap">
-          <canvas id="waveform"></canvas>
+    <!-- Track info + progress -->
+    <div id="track-panel">
+      <div id="track-info">
+        <div id="track-name">—</div>
+        <div id="artist-name">—</div>
+        <div id="album-name">—</div>
+      </div>
+      <div id="track-progress-wrap">
+        <div id="track-progress-bar"><div id="track-progress-fill"></div></div>
+        <div id="track-time-row">
+          <span id="track-time-current">0:00</span>
+          <span id="track-time-total">0:00</span>
         </div>
       </div>
+    </div>
 
-      <div id="cell-create-inner">
+    <!-- Playlist dock -->
+    <div id="playlist-dock">
+      <div id="dock-header">
         <h3>Add to playlist</h3>
+        <span id="progress-label">0 / 0</span>
+      </div>
+      <div id="dock-row">
         <div id="new-playlist-row">
-          <input id="new-playlist-input" type="text" placeholder="New playlist name…" />
+          <input id="new-playlist-input" type="text" placeholder="New playlist…" />
           <button class="icon-btn" id="create-add-btn" title="Create &amp; add">+</button>
         </div>
-      </div>
-
-      <div id="cell-playlists-inner">
-        <h3>Your playlists</h3>
         <div id="playlist-list"></div>
       </div>
     </div>
 
-  </div>
   </div>
 
   <div id="spotify-modal-backdrop" class="hidden">

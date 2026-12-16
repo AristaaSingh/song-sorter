@@ -1,4 +1,4 @@
-import { extractDominantColor, applyBackground } from './background.js';
+import { extractDominantColor, applyBackground, updatePalette } from './background.js';
 import { initWaveform, stopWaveform } from './waveform.js';
 
 let tracks = [];
@@ -307,7 +307,10 @@ function showSong(index) {
 
   const img = track.album.images[0];
   const imgEl = document.getElementById('album-art');
-  imgEl.onload = () => applyBackground(extractDominantColor(imgEl));
+  imgEl.onload = () => {
+    applyBackground(extractDominantColor(imgEl));
+    updatePalette(imgEl);
+  };
   imgEl.src = img ? img.url : '';
 }
 
@@ -436,6 +439,13 @@ document.getElementById('sort-another-btn').addEventListener('click', () => {
 document.getElementById('new-playlist-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') createAndAdd();
 });
+// vertical mouse wheel scrolls the playlist strip sideways
+document.getElementById('playlist-list').addEventListener('wheel', (e) => {
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    e.currentTarget.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }
+}, { passive: false });
 
 init().catch(err => {
   document.body.style.cssText = 'display:flex;align-items:center;justify-content:center;';
