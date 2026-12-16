@@ -52,7 +52,17 @@
       </div>
     </div>
     <!-- katakana rail ("Song Sorter") over the faded edge of the art -->
-    <div id="kana-rail" aria-hidden="true"><div class="kana-stream"><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-b">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span></div></div>
+    <div id="kana-rail" aria-hidden="true"><div class="kana-stream"><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span><span class="k-a">ソング・ソーター</span><span class="k-sep">・</span><span class="k-tag">キュート・ベリー・ナナゼロナナ</span><span class="k-sep">・</span><span class="k-a">ゴチャゴチャ</span><span class="k-sep">・</span><span class="k-b">ステータス：ソーティング</span><span class="k-sep">・</span></div></div>
+    <!-- vertical HUD buttons over the art's faded right edge; English with
+         its Japanese translation in the column to its left -->
+    <div id="side-buttons">
+      <button class="hud-btn vertical" data-sync title="Re-load your playlists from Spotify">
+        <span class="en">SYNC</span><span class="ja">同期</span>
+      </button>
+      <button class="hud-btn vertical" id="jump-start-btn" title="Go back to song 1">
+        <span class="en">JUMP 0</span><span class="ja">最初へ</span>
+      </button>
+    </div>
 
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <filter id="only-red"><feColorMatrix values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>
@@ -95,7 +105,7 @@
       <div id="playlist-dock">
         <div id="dock-head">
           <h3>Add to playlist</h3>
-          <button id="sync-btn" title="Re-load your playlists from Spotify">⟳ SYNC</button>
+          <button class="hud-btn" id="sync-btn" data-sync title="Re-load your playlists from Spotify">⟳ SYNC</button>
         </div>
         <div id="new-playlist-row">
           <input id="new-playlist-input" type="text" placeholder="> new playlist_" />
@@ -114,23 +124,25 @@
   </div>
 
   <div id="spotify-modal-backdrop" class="hidden">
-    <div id="spotify-modal">
+    <div class="modal" id="spotify-modal">
+      <div class="modal-tag"><span>&gt; SYSTEM // WARNING</span><span class="ja">警告</span></div>
       <h2>Spotify isn't open</h2>
       <p>Open the Spotify app on this Mac to enable playback while you sort.</p>
       <div class="modal-btns">
-        <button class="btn btn-green" id="modal-open-btn">Open Spotify</button>
-        <button class="btn btn-outline" id="modal-skip-btn">Skip playback</button>
+        <button class="modal-btn secondary" id="modal-skip-btn">Skip playback</button>
+        <button class="modal-btn primary" id="modal-open-btn">Open Spotify</button>
       </div>
     </div>
   </div>
 
   <div id="confirm-modal-backdrop" class="hidden">
-    <div id="spotify-modal">
-      <h2>Create new playlist?</h2>
+    <div class="modal" id="confirm-modal">
+      <div class="modal-tag"><span>&gt; SYSTEM // CONFIRM</span><span class="ja">確認</span></div>
+      <h2 id="confirm-modal-title">Create new playlist?</h2>
       <p id="confirm-modal-msg"></p>
       <div class="modal-btns">
-        <button class="btn btn-green" id="confirm-modal-yes">Create &amp; Add</button>
-        <button class="btn btn-outline" id="confirm-modal-no">Cancel</button>
+        <button class="modal-btn secondary" id="confirm-modal-no">Cancel</button>
+        <button class="modal-btn primary" id="confirm-modal-yes">Create &amp; Add</button>
       </div>
     </div>
   </div>

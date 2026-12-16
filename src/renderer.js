@@ -60,7 +60,8 @@ async function startVisualizer() {
 
 window.addEventListener('resize', () => layoutVisualizer());
 
-document.getElementById('sync-btn').addEventListener('click', syncPlaylists);
+document.querySelectorAll('[data-sync]').forEach(b => b.addEventListener('click', syncPlaylists));
+document.getElementById('jump-start-btn').addEventListener('click', jumpToStart);
 
 // leaving the shelf brings the lyrics back
 const shelfEl = document.getElementById('playlist-shelf');
@@ -94,12 +95,16 @@ let trackProgressRaf = null;
 function show(id) { document.getElementById(id).classList.remove('hidden'); }
 function hide(id) { document.getElementById(id).classList.add('hidden'); }
 
-function toast(msg, color = '#1db954') {
+let toastTimer = null;
+function toast(msg, { error = false } = {}) {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.style.background = color;
+  el.classList.toggle('error', error);
+  el.classList.remove('show');
+  void el.offsetWidth; // restart the show animation for back-to-back toasts
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2200);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
 function progressKey() {
@@ -300,7 +305,7 @@ async function init() {
 // ---- Auth ----
 async function startAuth() {
   const clientId = document.getElementById('client-id-input').value.trim();
-  if (!clientId) { toast('Enter your Client ID first', '#e74c3c'); return; }
+  if (!clientId) { toast('Enter your Client ID first', { error: true }); return; }
   await window.spotify.saveClientId(clientId);
   hide('setup');
   show('loading-screen');
@@ -313,7 +318,7 @@ async function startAuth() {
   } catch {
     hide('loading-screen');
     show('setup');
-    toast('Auth failed — try again', '#e74c3c');
+    toast('Auth failed — try again', { error: true });
   }
 }
 
@@ -414,10 +419,19 @@ function ownPlaylists(res) {
 // in the Spotify app). Manual, via the Sync button, so it's one request batch
 // when wanted rather than on every song.
 async function syncPlaylists() {
-  const btn = document.getElementById('sync-btn');
-  btn.disabled = true;
-  btn.classList.add('busy');
-  btn.textContent = '⟳ SYNCING';
+  const btns = [...document.querySelectorAll('[data-sync]')];
+  if (btns.some(b => b.disabled)) return; // already syncing
+  // vertical buttons have .en/.ja spans; the header one is plain text
+  const busy = [];
+  btns.forEach(b => {
+    const en = b.querySelector('.en') || b;
+    const ja = b.querySelector('.ja');
+    busy.push([en, en.textContent], ja && [ja, ja.textContent]);
+    en.textContent = en === b ? '⟳ SYNCING' : 'SYNCING';
+    if (ja) ja.textContent = '同期中'; // "syncing"
+    b.disabled = true;
+    b.classList.add('busy');
+  });
   try {
     const before = new Set(playlists.map(p => p.id));
     playlists = ownPlaylists(await window.spotify.getPlaylists());
@@ -429,11 +443,13 @@ async function syncPlaylists() {
     const parts = [added && `${added} added`, removed && `${removed} removed`].filter(Boolean);
     toast(parts.length ? `Playlists synced: ${parts.join(', ')}` : 'Playlists up to date');
   } catch (e) {
-    toast('Sync failed', '#e74c3c');
+    toast('Sync failed', { error: true });
   } finally {
-    btn.disabled = false;
-    btn.classList.remove('busy');
-    btn.textContent = '⟳ SYNC';
+    busy.forEach(entry => { if (entry) entry[0].textContent = entry[1]; });
+    btns.forEach(b => {
+      b.disabled = false;
+      b.classList.remove('busy');
+    });
   }
 }
 
@@ -482,8 +498,10 @@ async function addToPlaylist(playlistId, playlistName) {
   await nextSong();
 }
 
-function showConfirmModal(message) {
+function showConfirmModal(message, { title = 'Create new playlist?', confirm = 'Create & Add' } = {}) {
   return new Promise((resolve) => {
+    document.getElementById('confirm-modal-title').textContent = title;
+    document.getElementById('confirm-modal-yes').textContent = confirm;
     document.getElementById('confirm-modal-msg').textContent = message;
     show('confirm-modal-backdrop');
     document.getElementById('confirm-modal-yes').onclick = () => {
@@ -499,7 +517,7 @@ function showConfirmModal(message) {
 
 async function createAndAdd() {
   const name = document.getElementById('new-playlist-input').value.trim();
-  if (!name) { toast('Enter a playlist name', '#e74c3c'); return; }
+  if (!name) { toast('Enter a playlist name', { error: true }); return; }
 
   const confirmed = await showConfirmModal(`Create "${name}" and add the current song to it?`);
   if (!confirmed) return;
@@ -535,6 +553,21 @@ async function nextSong() {
 
   await ensureTrack(currentIndex);
   showSong(currentIndex);
+  playCurrentSong();
+}
+
+// Back to the first song in the list. Asks first, since it also moves the
+// saved place in the list back to song 1.
+async function jumpToStart() {
+  if (currentIndex === 0) { toast('Already on song 1'); return; }
+  const ok = await showConfirmModal(
+    `You're on song ${currentIndex + 1} of ${totalTracks}. Your saved place will move back to song 1.`,
+    { title: 'Jump back to song 1?', confirm: 'Jump to song 1' });
+  if (!ok) return;
+  currentIndex = 0;
+  await saveProgress();
+  await ensureTrack(0);
+  showSong(0);
   playCurrentSong();
 }
 

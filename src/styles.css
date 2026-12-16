@@ -70,6 +70,19 @@ body {
 }
 #art-pane { perspective: 1400px; }
 
+/* Vertical buttons sitting on the art's faded right edge */
+#side-buttons {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  z-index: 3;
+  margin: clamp(20px, 3.2vh, 54px) clamp(4px, .8vw, 20px) 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 /* Katakana rail: one vertical stream of katakana down the whole height, in
    the empty space just right of the art's faded edge. It's repeated far past
    the screen height and clipped, fading out at the top and bottom. Glows
@@ -111,6 +124,15 @@ body {
 }
 .k-c { color: rgba(var(--ink), .45); font-weight: 600; text-shadow: none; }
 .k-sep { color: rgba(var(--neon3), .6); }
+/* the gamertag keeps its own pastel pink on every track. The glow is a
+   deeper pink than the letters: a glow in the same pale colour just reads as
+   a white haze, which made the text look washed out. */
+.k-tag {
+  color: #f7b2cc;
+  text-shadow:
+    0 0 2px rgba(255, 120, 175, .9),
+    0 0 calc(8px + 12px * var(--beat, 0)) rgba(255, 105, 170, calc(.45 + .35 * var(--beat, 0)));
+}
 #art-holo {
   position: relative;
   width: 100%;
@@ -415,8 +437,8 @@ body.theme-light #track-name .neon {
   gap: 12px;
 }
 #dock-head h3 { flex: 1; min-width: 0; }
-/* manual playlist sync, same offset-shadow style as the other buttons */
-#sync-btn {
+/* small HUD buttons (Sync, Jump 0): offset-shadow style like the others */
+.hud-btn {
   flex-shrink: 0;
   padding: 4px 9px;
   border: 1px solid rgba(var(--neon2), .7);
@@ -430,10 +452,34 @@ body.theme-light #track-name .neon {
   cursor: pointer;
   transition: transform .1s, box-shadow .1s, background .15s;
 }
-#sync-btn:hover { background: rgba(var(--neon2), .14); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(var(--neon1), .9); }
-#sync-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 rgba(var(--neon1), .9); }
-#sync-btn:disabled { opacity: .6; cursor: default; transform: none; }
-#sync-btn.busy::after { content: '_'; animation: term-blink 1s steps(1) infinite; }
+.hud-btn:hover { background: rgba(var(--neon2), .14); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(var(--neon1), .9); }
+.hud-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 rgba(var(--neon1), .9); }
+.hud-btn:disabled { opacity: .6; cursor: default; transform: none; }
+.hud-btn.busy::after { content: '_'; animation: term-blink 1s steps(1) infinite; }
+/* stacked upright letters, like the katakana rail. In vertical text the
+   block direction runs right to left, so the Japanese column (second)
+   lands to the left of the English one. */
+.hud-btn.vertical {
+  display: flex;
+  flex-direction: column;   /* = right-to-left columns in vertical-rl */
+  align-items: flex-start;  /* both columns start at the top */
+  gap: 5px;
+  padding: 10px 6px;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  line-height: 1;
+  background: rgba(var(--void), .7);  /* readable over the art */
+}
+.hud-btn.vertical .en { font-size: 10px; letter-spacing: .1em; }
+.hud-btn.vertical .ja {
+  font-family: -apple-system, 'Hiragino Sans', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .15em;
+  color: color-mix(in srgb, rgb(var(--neon1)) 70%, white);
+  text-shadow: 0 0 6px rgba(var(--neon1), .6);
+}
+.hud-btn.vertical.busy::after { display: none; }
 
 #playlist-dock h3 {
   display: flex;
@@ -785,47 +831,141 @@ body.theme-light .btn-green { background: rgba(0,0,0,0.75); color: #fff; }
 #spotify-modal-backdrop, #confirm-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,.6);
-  backdrop-filter: blur(6px);
+  background:
+    repeating-linear-gradient(to bottom, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
+    rgba(var(--void), .62);
+  backdrop-filter: blur(8px) saturate(1.2);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 200;
 }
-#spotify-modal {
-  background: #161616;
-  border: 1px solid #2a2a2a;
-  border-radius: 14px;
-  padding: 28px 24px 22px;
-  width: 300px;
+
+/* Dialogs: same misregistered double outline as the now-playing panel */
+.modal {
+  position: relative;
+  width: min(400px, calc(100vw - 48px));
+  padding: 22px 24px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  text-align: center;
+  gap: 12px;
+  background: rgba(var(--void), .94);
+  border: 1px solid rgb(var(--neon1));
+  box-shadow: 0 0 40px rgba(var(--neon1), .25);
+  animation: glitch-in .38s steps(1) both;
 }
-#spotify-modal h2 { font-size: 16px; font-weight: 700; }
-#spotify-modal p { font-size: 13px; color: #888; line-height: 1.5; }
-#spotify-modal .modal-btns { display: flex; flex-direction: column; gap: 8px; }
+.modal::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid rgba(var(--neon2), .7);
+  transform: translate(7px, 7px);
+  pointer-events: none;
+}
+.modal-tag {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  color: rgb(var(--neon3));
+  text-shadow: 0 0 8px rgba(var(--neon3), .6);
+}
+.modal-tag .ja {
+  font-family: -apple-system, 'Hiragino Sans', sans-serif;
+  letter-spacing: .3em;
+  color: color-mix(in srgb, rgb(var(--neon1)) 70%, white);
+  text-shadow: 0 0 6px rgba(var(--neon1), .6);
+}
+.modal h2 {
+  font-size: 20px;
+  font-weight: 700;
+  color: color-mix(in srgb, rgb(var(--neon1)) 30%, white);
+  text-shadow: 0 0 3px rgba(var(--neon1), .9), 0 0 14px rgba(var(--neon1), .6);
+}
+.modal p {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: .02em;
+  color: rgba(var(--ink), .7);
+}
+.modal .modal-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 8px;
+}
+.modal-btn {
+  padding: 9px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform .1s, box-shadow .1s, background .15s;
+}
+.modal-btn.primary {
+  border: none;
+  background: rgb(var(--neon1));
+  color: rgb(8, 8, 14);
+  box-shadow: 4px 4px 0 rgb(var(--neon2));
+}
+.modal-btn.secondary {
+  border: 1px solid rgb(var(--neon2));
+  background: rgba(var(--void), .6);
+  color: rgb(var(--neon2));
+  box-shadow: 3px 3px 0 rgba(var(--neon1), .7);
+}
+.modal-btn:hover { transform: translate(-1px, -1px); }
+.modal-btn.primary:hover { box-shadow: 6px 6px 0 rgb(var(--neon2)); }
+.modal-btn.secondary:hover { background: rgba(var(--neon2), .14); box-shadow: 5px 5px 0 rgba(var(--neon1), .9); }
+.modal-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgb(var(--neon2)); }
+body.theme-light .modal h2 { color: rgb(var(--ink)); text-shadow: 0 0 10px rgba(var(--neon1), .5); }
 
-/* ---- Toast ---- */
+/* ---- Toast: a status line in the HUD style ---- */
 #toast {
   position: fixed;
-  bottom: 20px;
+  bottom: 24px;
   left: 50%;
-  transform: translateX(-50%) translateY(0);
-  background: #1db954;
-  color: #000;
-  padding: 9px 18px;
-  border-radius: 20px;
-  font-size: 13px;
+  transform: translateX(-50%) translateY(8px);
+  padding: 9px 16px;
+  background: rgba(var(--void), .92);
+  border: 1px solid rgb(var(--neon3));
+  box-shadow: 4px 4px 0 rgba(var(--neon1), .7), 0 0 20px rgba(var(--neon3), .25);
+  color: rgb(var(--neon3));
+  text-shadow: 0 0 8px rgba(var(--neon3), .6);
+  font-family: var(--mono);
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
   pointer-events: none;
   white-space: nowrap;
-  z-index: 100;
+  z-index: 300;
   opacity: 0;
-  transition: opacity .18s ease;
+  transition: opacity .18s ease, transform .18s ease;
 }
-#toast.show { opacity: 1; }
+#toast::before { content: '> '; opacity: .6; }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* errors: red, with a short glitch */
+#toast.error {
+  border-color: #ff4d6d;
+  color: #ff4d6d;
+  text-shadow: 0 0 8px rgba(255, 77, 109, .6);
+  box-shadow: 4px 4px 0 rgba(var(--neon2), .6), 0 0 20px rgba(255, 77, 109, .3);
+}
+#toast.error::before { content: '! '; }
+#toast.error.show { animation: toast-glitch .3s steps(1); }
+@keyframes toast-glitch {
+  0%   { transform: translateX(calc(-50% - 6px)); }
+  25%  { transform: translateX(calc(-50% + 5px)); }
+  50%  { transform: translateX(calc(-50% - 3px)); }
+  75%  { transform: translateX(calc(-50% + 2px)); }
+  100% { transform: translateX(-50%); }
+}
 
 .hidden { display: none !important; }
 
